@@ -99,6 +99,9 @@ th { color: var(--brass); }
 .map-list li { margin-bottom: .5rem; }
 .map-list .selected { border-color: var(--brass); }
 .map-list button { font-size: .88rem; }
+.map-list details { margin-top: .4rem; }
+.chapter-details, .staff-topic { margin: .8rem 0; padding: .6rem .9rem; background: var(--dark); border: 1px solid var(--edge); border-radius: 4px; }
+.map-list summary, .chapter-details summary, .staff-topic summary { color: var(--brass); cursor: pointer; }
 .coords { font: .78rem/1.5 Consolas, monospace; color: #decaa6; overflow-wrap: anywhere; display: block; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 900px) { .map-layout { grid-template-columns: minmax(0, 1fr); } .map-list { max-height: 38vh; } }

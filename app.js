@@ -5,7 +5,10 @@ const nui = typeof GetParentResourceName === 'function';
 const $ = id => document.getElementById(id);
 const book = $('book');
 const page = $('page');
-const indexPages = ['map', 'command-index', 'items', 'recipes', 'prices', 'job-index', 'resources'];
+const indexPages = ['map', 'cities', 'command-index', 'items', 'recipes', 'prices', 'job-index',
+    ...(data.resources.length ? ['resources'] : [])];
+const itemById = new Map(data.items.map(item => [item.id, item]));
+const itemName = id => tr(itemById.get(id)?.label) || id;
 // Reader-facing structure (tools/wiki/navigation.json): parts → sections → topics. Older data without nav gets one part per source section.
 const nav = data.nav || { start: [], parts: [{ id: 'part_all', title: { bg: 'Съдържание', en: 'Contents' }, sections: [
     ...data.sections.map(s => ({ id: s.id, title: s.title, summary: s.summary, topics: s.entries.map(e => e.id) })),
@@ -30,6 +33,12 @@ const aliases = { 'command-index': 'commands' };
 for (const s of data.sections) if (!sections.has(s.id) && topics.has(s.entries[0]?.id)) aliases[s.id] = topics.get(s.entries[0].id).section.id;
 const messages = {
     bg: {
+        cities: 'Градове и услуги', citiesShort: 'Услуги по градове и първа обиколка във Валънтайн.',
+        firstRoute: 'Първите 30 минути във Валънтайн', coordinates: 'Координати', locations: 'Места', moreDetails: 'Цени, условия и още подробности',
+        singleItem: 'Справка за предмета', madeBy: 'Как се получава', usedBy: 'В какво се използва',
+        noSources: 'Няма записан магазин или рецепта за получаване. Провери свързаните дейности.',
+        catalogDate: 'Каталог към', checkStock: 'Провери наличността в играта.',
+        sheriff: 'Наръчник на шерифа', staffDenied: 'Достъпът е за служители на смяна.', loading: 'Зареждане…',
         subtitle: 'Ръководство за играчи', contents: 'Съдържание', search: 'Търси в книгата', placeholder: 'Команда, предмет, място…',
         close: 'Затвори', home: 'Начало', back: 'Назад', previous: 'Предишна глава', next: 'Следваща глава', related: 'Свързани теми',
         map: 'Локации и карта', items: 'Предмети', recipes: 'Рецепти', prices: 'Магазинни цени', 'job-index': 'Работи и рангове', resources: 'Индекс на ресурсите',
@@ -53,6 +62,12 @@ const messages = {
         'job-indexShort': 'Рангове и заплати на службите.', resourcesShort: 'Какво е включено на сървъра.',
     },
     en: {
+        cities: 'Towns and services', citiesShort: 'Services by town and a first tour of Valentine.',
+        firstRoute: 'Your first 30 minutes in Valentine', coordinates: 'Coordinates', locations: 'Places', moreDetails: 'Prices, requirements and further details',
+        singleItem: 'Item reference', madeBy: 'How to obtain it', usedBy: 'Where it is used',
+        noSources: 'No shop or recipe is listed as a source. Check the related activities.',
+        catalogDate: 'Catalog as of', checkStock: 'Check availability in game.',
+        sheriff: 'Sheriff handbook', staffDenied: 'Only officers on duty have access.', loading: 'Loading…',
         subtitle: 'Player Guide', contents: 'Contents', search: 'Search the book', placeholder: 'Command, item, place…',
         close: 'Close', home: 'Home', back: 'Back', previous: 'Previous chapter', next: 'Next chapter', related: 'Related topics',
         map: 'Places and map', items: 'Items', recipes: 'Recipes', prices: 'Shop prices', 'job-index': 'Jobs and ranks', resources: 'Resource index',
@@ -84,7 +99,11 @@ const tr = value => typeof value === 'string' ? value : value?.[lang] || value?.
 const number = value => new Intl.NumberFormat(lang === 'bg' ? 'bg-BG' : 'en', { maximumFractionDigits: 2 }).format(value);
 const cash = value => '$' + Number(value).toFixed(2);
 const norm = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
-const matches = (query, ...values) => norm(values.join(' ')).includes(norm(query.trim()));
+const tokens = value => norm(value).match(/[\p{L}\p{N}]+/gu) || [];
+const matches = (query, ...values) => {
+    const haystack = tokens(values.join(' ')).join(' ');
+    return tokens(query).every(word => haystack.includes(word));
+};
 const hash = (id, pin) => '#' + encodeURIComponent(id) + (pin ? '/' + encodeURIComponent(pin) : '');
 const readHash = () => {
     try { return location.hash.slice(1).split('/').map(decodeURIComponent); } catch { return []; }
@@ -113,8 +132,9 @@ function button(label, click, accessible) {
 
 function route(id, pin) {
     $('search').value = '';
-    if (location.hash === hash(id, pin)) render();
-    else location.hash = hash(id, pin);
+    const target = hash(id, pin);
+    if (location.hash !== target) history.pushState({ depth: depth() + 1 }, '', target);
+    render();
 }
 
 function title(id) {
@@ -180,10 +200,24 @@ function navigation(current) {
     toc.querySelector('.toc-sub [aria-current]')?.scrollIntoView({ block: 'nearest' });
 }
 
-let pageHistory = ['home'];
-let backing = false;
-let rendered = '';
+let rendered;
+let staffGeneration = 0;
+let staffOpen = false;
+const mapMemory = new Map();
+history.replaceState({ depth: 0 }, '');
+
+function backFromPage() {
+    if (depth() > 0) history.back();
+    else route('home');
+}
+
+function depth() {
+    return history.state?.depth ?? 0;
+}
+
 function render() {
+    staffOpen = false;
+    staffGeneration++;
     const [asked, pin] = readHash();
     const requested = aliases[asked] || asked;
     const known = sections.has(requested) || topics.has(requested) || indexPages.includes(requested);
@@ -197,19 +231,21 @@ function render() {
     crumbs.replaceChildren(link('home', t('home')));
     pager.replaceChildren();
     if (search) { showSearch(content, search); return; }
-    if (id !== rendered) {
-        if (!backing && pageHistory.at(-1) !== id) pageHistory.push(id);
-        backing = false;
+    const routeKey = hash(id, pin);
+    if (routeKey !== rendered) {
         page.scrollTop = 0;
         if (!nui) window.scrollTo(0, 0);
-        rendered = id;
+        rendered = routeKey;
     }
     const topic = topics.get(id);
     const home = sectionOf(id);
     if (home) crumbs.append(el('span', '›'), el('span', tr(home.part.title)));
     if (topic) crumbs.append(el('span', '›'), link(topic.section.id, title(topic.section.id)));
     if (id !== 'home') crumbs.append(el('span', '›'), el('span', title(id)));
-    content.append(el('h1', id === 'home' ? t('subtitle') : title(id)));
+    const entryLabel = id === 'items' && itemById.has(pin) ? itemName(pin) :
+        id === 'cities' && data.cities[pin] ? tr(data.cities[pin]) : null;
+    if (entryLabel) crumbs.append(el('span', '›'), el('span', entryLabel));
+    content.append(el('h1', entryLabel || (id === 'home' ? t('subtitle') : title(id))));
     if (id === 'home') {
         content.append(el('p', tr(data.intro), 'text'));
         if (nav.start.length) {
@@ -243,8 +279,19 @@ function render() {
         content.append(list);
     } else if (topic) {
         const body = el('article', undefined, 'text');
-        for (const line of tr(topic.text).split('\n').filter(Boolean)) body.append(el('p', line));
+        for (const block of topic.practical || []) {
+            body.append(el('h2', tr(block.title)), el('p', tr(block.text)));
+        }
+        const details = topic.practical ? el('details', undefined, 'chapter-details') : body;
+        if (topic.practical) details.append(el('summary', t('moreDetails')));
+        for (const line of tr(topic.text).split('\n').filter(Boolean)) details.append(el('p', line));
+        if (topic.practical) body.append(details);
         content.append(body);
+        const places = data.locations.filter(pin => pin.chapter === id);
+        if (places.length) {
+            content.append(el('h2', t('locations')));
+            filterList(content, places.map(pin => ({ id: 'map', pin: pin.id, label: tr(pin.label) })), cards);
+        }
         if (topic.related?.length) {
             const block = el('section', undefined, 'related');
             block.append(el('h2', t('related')));
@@ -253,15 +300,15 @@ function render() {
         }
     } else if (id === 'map') {
         showMap(content, pin);
+    } else if (id === 'cities') {
+        showCities(content, pin);
+    } else if (id === 'items' && itemById.has(pin)) {
+        showItem(content, pin);
     } else {
         showIndex(content, id, pin);
     }
-    const back = button(t('back'), () => {
-        pageHistory.pop();
-        backing = true;
-        route(pageHistory.at(-1) || 'home');
-    });
-    back.disabled = pageHistory.length < 2;
+    const back = button(t('back'), backFromPage);
+    back.disabled = depth() === 0 && id === 'home';
     pager.append(back);
     // reading order follows navigation.json; home and section pages lead into their first chapter
     const steps = el('div', undefined, 'buttons');
@@ -310,6 +357,83 @@ function table(where, headers, rows) {
     where.append(wrap);
 }
 
+function priceTitle(content) {
+    const date = data.catalogDate;
+    if (date) content.append(el('p', t('catalogDate') + ' ' + date + '. ' + t('checkStock'), 'summary'));
+}
+
+function offerPlace(offer) {
+    const id = offer.shop?.replace(/[^a-z\d]/gi, '').toLowerCase();
+    const pin = id && data.locations.find(point => point.id === 'grocer-' + id || point.id === 'gunsmith-' + id);
+    return pin ? link('map', tr(pin.label), pin.id) : tr(offer.town);
+}
+
+function offerMode(offer) {
+    return t(offer.mode) + (offer.mode === 'sale' && offer.limited ? ' · ' + t('checkStock') : '');
+}
+
+function showItem(content, id) {
+    const item = itemById.get(id);
+    const practical = data.practical?.[id];
+    content.append(el('p', [id, tr(data.itemCategories?.[item.category]) || item.category, number(item.weight) + ' g'].join(' · '), 'secondary'));
+    for (const value of [tr(item.description), tr(practical?.note)].filter(Boolean)) content.append(el('p', value, 'text'));
+    const outputs = data.recipes.filter(recipe => recipe.out.item === id);
+    const inputs = data.recipes.filter(recipe => recipe.inputs.some(part => (part.any || [part.item]).includes(id)));
+    const offers = data.prices.filter(offer => offer.item === id);
+    content.append(el('h2', t('madeBy')));
+    if (!offers.some(offer => offer.mode === 'sale') && !outputs.length) content.append(el('p', t('noSources'), 'summary'));
+    for (const [key, recipes] of [['madeBy', outputs], ['usedBy', inputs]]) {
+        if (!recipes.length) continue;
+        if (key === 'usedBy') content.append(el('h2', t(key)));
+        filterList(content, recipes.map(recipe => ({
+            id: 'recipes', pin: recipe.id, label: recipe.out.amount + ' × ' + itemName(recipe.out.item),
+            detail: recipe.inputs.map(part => part.amount + ' × ' + (part.any || [part.item]).map(itemName).join(' / ')).join(', '),
+        })), cards);
+    }
+    if (offers.length) {
+        content.append(el('h2', t('prices')));
+        priceTitle(content);
+        table(content, [t('town'), t('mode'), t('basePrice')], offers.map(offer => [offerPlace(offer), offerMode(offer), cash(offer.price)]));
+    }
+    if (practical?.related.length) {
+        content.append(el('h2', t('related')));
+        cards(content, practical.related.map(id => ({ id })));
+    }
+    content.append(link('items', t('items')));
+}
+
+function showCities(content, id) {
+    if (!data.cities[id]) {
+        cards(content, Object.entries(data.cities).map(([pin, label]) => ({ id: 'cities', pin, label: tr(label) }))
+            .sort((a, b) => a.label.localeCompare(b.label, lang)));
+        return;
+    }
+    const pins = data.locations.filter(point => point.town === id);
+    if (id === 'valentine') {
+        content.append(el('h2', t('firstRoute')));
+        const list = el('ol', undefined, 'chapter-list');
+        const tour = [
+            ['foreman', { bg: 'Попитай за първата си надница.', en: 'Ask for your first odd job.' }],
+            ['grocer', { bg: 'Осигури си вода, храна и сечиво за избраната работа.', en: 'Get water, food and a tool for your chosen work.' }],
+            ['bank', { bg: 'Научи къде да оставиш спечеленото.', en: 'Find where to deposit your earnings.' }],
+            ['doctor', { bg: 'Виж къде да потърсиш помощ, ако се нараниш.', en: 'Find where to get help if you are injured.' }],
+        ];
+        for (const [category, direction] of tour) {
+            const pin = pins.find(point => point.category === category);
+            if (!pin) continue;
+            const item = el('li');
+            item.append(link('map', tr(pin.label), pin.id), el('span', tr(direction), 'secondary'));
+            list.append(item);
+        }
+        content.append(list);
+    }
+    content.append(el('h2', t('locations')));
+    table(content, [t('name'), t('category'), t('related')], pins.map(pin => [
+        link('map', tr(pin.label), pin.id), tr(data.categories[pin.category]), link(pin.chapter, title(pin.chapter)),
+    ]));
+    content.append(link('cities', t('cities')));
+}
+
 function showIndex(content, id, initialFilter) {
     const query = el('input');
     query.type = 'search';
@@ -320,8 +444,7 @@ function showIndex(content, id, initialFilter) {
     const note = messages[lang][id + 'Help'];
     if (note) content.append(el('p', note.replace('{minutes}', data.paycheckMinutes), 'summary'));
     content.append(query, output);
-    const itemById = new Map(data.items.map(item => [item.id, item]));
-    const itemName = id => tr(itemById.get(id)?.label) || id;
+    if (id === 'prices') priceTitle(content);
     const stationLabel = key => {
         const names = {
             all: { bg: 'Печка или огън', en: 'Stove or campfire' },
@@ -351,7 +474,7 @@ function showIndex(content, id, initialFilter) {
             items: () => [
                 [t('name'), 'ID', t('category'), t('weight')],
                 data.items.filter(r => matches(q, r.id, tr(r.label), tr(r.description), r.category)).map(r =>
-                    [el('span', tr(r.label) + (tr(r.description) ? ' · ' + tr(r.description) : '')), r.id, tr(data.itemCategories?.[r.category]) || r.category, number(r.weight) + ' g']),
+                    [link('items', tr(r.label), r.id), r.id, tr(data.itemCategories?.[r.category]) || r.category, number(r.weight) + ' g']),
             ],
             'job-index': () => [
                 [t('job'), t('rank'), t('wage')],
@@ -361,7 +484,7 @@ function showIndex(content, id, initialFilter) {
             prices: () => [
                 [t('item'), t('town'), t('mode'), t('basePrice')],
                 data.prices.filter(r => matches(q, r.item, tr(itemById.get(r.item)?.label), tr(r.town), t(r.mode))).map(r =>
-                    [tr(itemById.get(r.item)?.label) || r.item, tr(r.town), t(r.mode), cash(r.price)]),
+                    [link('items', itemName(r.item), r.item), offerPlace(r), offerMode(r), cash(r.price)]),
             ],
             recipes: () => [
                 [t('item'), t('ingredient'), t('requirement'), t('offer')],
@@ -388,23 +511,35 @@ function showIndex(content, id, initialFilter) {
 }
 
 function showSearch(content, query) {
-    const hits = [...topics.values()].filter(row => matches(query, row.id, tr(row.title), tr(row.text)))
-        .map(row => ({ id: row.id, detail: tr(row.section.title) }));
-    for (const id of indexPages) if (matches(query, title(id))) hits.push({ id });
-    for (const pin of data.locations) {
-        if (matches(query, tr(pin.label), tr(data.regions[pin.region]), tr(data.categories[pin.category]))) {
-            hits.push({ id: 'map', pin: pin.id, label: tr(pin.label), detail: tr(data.categories[pin.category]) });
-        }
-    }
-    for (const r of data.resources) {
-        if (matches(query, r.id, tr(r.description))) hits.push({ id: r.chapter, label: r.id, detail: tr(r.description) });
-    }
-    for (const item of data.items) {
-        if (matches(query, item.id, tr(item.label))) hits.push({ id: 'items', pin: item.id, label: tr(item.label), detail: item.id });
-    }
+    const target = tokens(query).join(' ');
+    const groups = new Map();
+    const add = (group, row, key, ...terms) => {
+        const display = row.label || title(row.id);
+        const exact = [key, display].some(value => tokens(value).join(' ') === target);
+        if (!target || !matches(query, key, display, ...terms)) return;
+        if (!groups.has(group)) groups.set(group, []);
+        groups.get(group).push({ ...row, score: exact ? 2 : (matches(query, key, display) ? 1 : 0) });
+    };
+    for (const cmd of data.commands) add('commands', { id: cmd.chapter, label: '/' + cmd.id, detail: title(cmd.chapter) }, cmd.id, title(cmd.chapter));
+    for (const row of topics.values()) add('contents', { id: row.id, detail: tr(row.section.title) }, row.id, tr(row.text),
+        ...(row.practical || []).flatMap(block => [tr(block.title), tr(block.text)]));
+    for (const id of indexPages) add('contents', { id }, id);
+    for (const pin of data.locations) add('locations', { id: 'map', pin: pin.id, label: tr(pin.label), detail: tr(data.categories[pin.category]) },
+        pin.id, tr(data.regions[pin.region]), tr(data.categories[pin.category]), tr(data.cities[pin.town]));
+    for (const [pin, label] of Object.entries(data.cities)) add('cities', { id: 'cities', pin, label: tr(label) }, pin);
+    for (const r of data.resources) add('resources', { id: r.chapter, label: r.id, detail: tr(r.description) }, r.id, tr(r.description));
+    for (const item of data.items) add('items', { id: 'items', pin: item.id, label: tr(item.label), detail: item.id }, item.id, tr(item.description));
+    for (const r of data.recipes) add('recipes', { id: 'recipes', pin: r.id, label: itemName(r.out.item), detail: r.id }, r.id, r.out.item,
+        ...r.inputs.flatMap(input => input.any || [input.item]).flatMap(id => [id, itemName(id)]));
     content.append(el('h1', t('searchResults')));
-    if (!hits.length) { content.append(el('p', t('noResults'))); return; }
-    filterList(content, hits, cards);
+    content.append(button(t('back'), () => { $('search').value = ''; render(); }));
+    if (!groups.size) { content.append(el('p', t('noResults'))); return; }
+    const sorted = [...groups].map(([group, hits]) => [group, hits.sort((a, b) => b.score - a.score)])
+        .sort((a, b) => b[1][0].score - a[1][0].score);
+    for (const [group, hits] of sorted) {
+        content.append(el('h2', title(group)));
+        filterList(content, hits, cards);
+    }
 }
 
 function field(label, options) {
@@ -460,7 +595,11 @@ function showMap(content, pinId) {
     layout.append(shell, list);
     content.append(filters, layout);
 
-    let pins = [], selected = selectedPin?.id;
+    const key = selectedPin?.id || '';
+    const saved = mapMemory.get(key);
+    let pins = [], selected = saved?.selected || selectedPin?.id;
+    category.control.value = saved?.category || '';
+    region.control.value = saved?.region || '';
     const bounds = data.mapBounds;
     const baseWidth = bounds.maxX - bounds.minX;
     const baseHeight = bounds.maxY - bounds.minY;
@@ -470,7 +609,8 @@ function showMap(content, pinId) {
     const midY = -(bounds.minY + bounds.maxY) / 2;
     let view;
     const reset = () => { view = { x: midX - worldWidth / 2, y: midY - worldHeight / 2, w: worldWidth, h: worldHeight }; };
-    reset();
+    if (saved) view = { ...saved.view };
+    else reset();
 
     // the picture is created once and re-attached on every paint, so panning does not reload it
     const area = data.mapImageBounds || bounds;
@@ -480,6 +620,8 @@ function showMap(content, pinId) {
     const grid = picture ? { stroke: '#3a2a1a', opacity: .22, text: '#3a2a1a', textOpacity: .55 } : { stroke: '#6e5437', opacity: 1, text: '#c1a477', textOpacity: 1 };
 
     function paint() {
+        mapMemory.set(key, { selected, view: { ...view }, category: category.control.value,
+            region: region.control.value, scroll: list.scrollTop });
         svg.setAttribute('viewBox', [view.x, view.y, view.w, view.h].join(' '));
         svg.replaceChildren();
         if (picture) svg.append(picture);
@@ -529,9 +671,12 @@ function showMap(content, pinId) {
             row.classList.toggle('selected', pin.id === selected);
             const coordinates = [pin.x, pin.y, pin.z].map(n => n.toFixed(2)).join(', ');
             const actions = el('div', undefined, 'buttons');
-            actions.append(button(t('marker'), () => select(pin, true)), button(t('copy'), () => copyCoords(coordinates, row)), link(pin.chapter, t('goChapter')));
+            actions.append(button(t('marker'), () => select(pin, true)), link(pin.chapter, t('goChapter')));
+            const details = el('details');
+            details.append(el('summary', t('coordinates')), el('code', coordinates, 'coords'),
+                button(t('copy'), () => copyCoords(coordinates, details)));
             row.append(el('h3', tr(pin.label)), el('div', tr(data.regions[pin.region]) + ' · ' + tr(data.categories[pin.category]), 'secondary'),
-                el('code', coordinates, 'coords'), actions);
+                actions, details);
             list.append(row);
         }
         paint();
@@ -590,8 +735,14 @@ function showMap(content, pinId) {
     svg.addEventListener('pointercancel', () => { drag = undefined; });
     category.control.addEventListener('change', draw);
     region.control.addEventListener('change', draw);
+    list.addEventListener('scroll', () => { mapMemory.get(key).scroll = list.scrollTop; });
     draw();
-    if (selectedPin) select(selectedPin, true);
+    if (saved) list.scrollTop = saved.scroll;
+    else if (selectedPin) {
+        select(selectedPin, true);
+        const row = list.querySelector('.selected');
+        if (row) list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    }
 }
 
 function localize() {
@@ -602,6 +753,7 @@ function localize() {
     $('search-label').textContent = t('search');
     $('search').placeholder = t('placeholder');
     $('close').textContent = t('close');
+    $('sheriff').textContent = t('sheriff');
     $('language-label').textContent = t('language');
 }
 
@@ -611,20 +763,53 @@ function post(action) {
     }).then(response => response.json());
 }
 
-let heartbeat;
+let heartbeat, nuiSession = 0;
+function officerAccess(allowed) {
+    $('sheriff').hidden = !allowed;
+    if (!allowed && staffOpen) render();
+}
+
+async function openSheriff() {
+    if (!nui || $('sheriff').hidden || book.hidden) return;
+    const generation = ++staffGeneration;
+    staffOpen = true;
+    const content = $('content');
+    $('search').value = '';
+    $('pager').replaceChildren(button(t('back'), render));
+    $('crumbs').replaceChildren(link('home', t('home')), el('span', '›'), el('span', t('sheriff')));
+    content.replaceChildren(el('h1', t('sheriff')), el('p', t('loading')));
+    const response = await post('sheriff').catch(() => null);
+    if (generation !== staffGeneration || book.hidden) return;
+    content.lastChild.remove();
+    if (!response?.ok || !Array.isArray(response.chapters)) {
+        content.append(el('p', t('staffDenied')));
+        return;
+    }
+    for (const topic of response.chapters) {
+        const details = el('details', undefined, 'staff-topic');
+        details.append(el('summary', tr(topic.title)));
+        for (const line of tr(topic.text).split('\n').filter(Boolean)) details.append(el('p', line));
+        content.append(details);
+    }
+}
+
 function hideBook() {
+    nuiSession++;
     clearInterval(heartbeat);
     book.hidden = true;
     document.body.classList.remove('active');
+    officerAccess(false);
 }
 
 function closeBook() {
-    post('close').then(hideBook).catch(() => { /* Lua watchdog releases focus if callbacks stop. */ clearInterval(heartbeat); });
+    hideBook();
+    post('close').catch(() => { /* Lua watchdog releases focus if callbacks stop. */ });
 }
 
 document.body.classList.toggle('nui', nui);
 $('close').hidden = !nui;
 $('close').addEventListener('click', closeBook);
+$('sheriff').addEventListener('click', openSheriff);
 $('search').addEventListener('input', render);
 $('toc-toggle').addEventListener('click', () => {
     const visible = $('sidebar').classList.toggle('visible');
@@ -635,7 +820,8 @@ $('language').addEventListener('change', event => {
     lang = event.target.value;
     try { if (!nui) localStorage.setItem('wr-wiki-language', lang); } catch {}
     localize();
-    render();
+    if (staffOpen) openSheriff();
+    else render();
 });
 document.addEventListener('click', event => {
     const a = event.target.closest('a[href^="#"]');
@@ -647,6 +833,7 @@ document.addEventListener('click', event => {
     route(id, pin);
 });
 window.addEventListener('hashchange', render);
+window.addEventListener('popstate', () => { $('search').value = ''; render(); });
 document.addEventListener('keydown', event => {
     if (nui && !book.hidden && event.key === 'Escape') {
         event.preventDefault();
@@ -656,6 +843,7 @@ document.addEventListener('keydown', event => {
 if (nui) {
     window.addEventListener('message', event => {
         if (event.data?.action === 'close') { hideBook(); return; }
+        if (event.data?.action === 'role') { officerAccess(!book.hidden && event.data.officer === true); return; }
         if (event.data?.action !== 'open') return;
         lang = event.data.language?.toLowerCase().startsWith('en') ? 'en' : 'bg';
         $('search').value = '';
@@ -663,9 +851,12 @@ if (nui) {
         render();
         document.body.classList.add('active');
         book.hidden = false;
+        officerAccess(event.data.officer === true);
         page.focus();
         clearInterval(heartbeat);
-        const ping = () => post('heartbeat').then(result => { if (!result.open) hideBook(); }).catch(hideBook);
+        const session = ++nuiSession;
+        const handleLost = () => { if (session === nuiSession) hideBook(); };
+        const ping = () => post('heartbeat').then(result => { if (!result.open) handleLost(); }).catch(handleLost);
         heartbeat = setInterval(ping, 3000);
     });
     post('ready').catch(() => {});
