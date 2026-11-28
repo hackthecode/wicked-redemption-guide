@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="bg">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Wicked Redemption · Player Guide</title>
+    <script>
+        // [WWRP] only the web copy gets the dark page; in the game (NUI) the page stays transparent even if app.js fails
+        if (!(typeof GetParentResourceName === 'function' || /^cfx-nui-/.test(location.hostname) || location.protocol === 'nui:')) {
+            document.documentElement.classList.add('web');
+        }
+    </script>
+    <link rel="stylesheet" href="style.css">
+    <script defer src="data.js"></script>
+    <script defer src="app.js"></script>
+</head>
+<body>
+<div id="book" class="book" hidden>
+    <header class="masthead">
+        <div class="brand"><strong>Wicked Redemption</strong><span id="subtitle"></span></div>
+        <div class="controls">
+            <button id="toc-toggle" type="button" aria-controls="sidebar" aria-expanded="false"></button>
+            <label class="sr-only" id="language-label" for="language">Language</label>
+            <select id="language" aria-labelledby="language-label"><option value="bg">БГ</option><option value="en">EN</option></select>
+            <button id="close" type="button" hidden></button>
+        </div>
+    </header>
+    <div class="spread">
+        <aside id="sidebar" class="sidebar">
+            <label for="search" id="search-label"></label>
+            <input type="search" id="search" autocomplete="off" aria-controls="content">
+            <nav id="toc" aria-labelledby="toc-toggle"></nav>
+        </aside>
+        <main id="page" tabindex="-1">
+            <nav id="crumbs" class="crumbs"></nav>
+            <div id="content"></div>
+            <nav id="pager" class="pager"></nav>
+            <div id="status" class="sr-only" role="status"></div>
+        </main>
+    </div>
+</div>
+<noscript>За ръководството е нужен JavaScript. JavaScript is required to read the guide.</noscript>
+</body>
+</html>

@@ -1,0 +1,674 @@
+'use strict';
+
+const data = window.WICKED_WIKI;
+const nui = typeof GetParentResourceName === 'function';
+const $ = id => document.getElementById(id);
+const book = $('book');
+const page = $('page');
+const indexPages = ['map', 'command-index', 'items', 'recipes', 'prices', 'job-index', 'resources'];
+// Reader-facing structure (tools/wiki/navigation.json): parts → sections → topics. Older data without nav gets one part per source section.
+const nav = data.nav || { start: [], parts: [{ id: 'part_all', title: { bg: 'Съдържание', en: 'Contents' }, sections: [
+    ...data.sections.map(s => ({ id: s.id, title: s.title, summary: s.summary, topics: s.entries.map(e => e.id) })),
+    ...indexPages.filter(id => id !== 'command-index').map(id => ({ id, page: true })),
+] }] };
+const entries = new Map(data.sections.flatMap(section => section.entries.map(topic => [topic.id, topic])));
+const sections = new Map();
+const topics = new Map();
+const order = [];
+for (const part of nav.parts) {
+    for (const section of part.sections) {
+        sections.set(section.id, { ...section, part });
+        if (section.page) { order.push(section.id); continue; }
+        for (const id of section.topics) {
+            topics.set(id, { ...entries.get(id), section: sections.get(section.id) });
+            order.push(id);
+        }
+    }
+}
+// old section IDs (links from locations, resources and earlier bookmarks) open the section that now holds their first topic
+const aliases = { 'command-index': 'commands' };
+for (const s of data.sections) if (!sections.has(s.id) && topics.has(s.entries[0]?.id)) aliases[s.id] = topics.get(s.entries[0].id).section.id;
+const messages = {
+    bg: {
+        subtitle: 'Ръководство за играчи', contents: 'Съдържание', search: 'Търси в книгата', placeholder: 'Команда, предмет, място…',
+        close: 'Затвори', home: 'Начало', back: 'Назад', previous: 'Предишна глава', next: 'Следваща глава', related: 'Свързани теми',
+        map: 'Локации и карта', items: 'Предмети', recipes: 'Рецепти', prices: 'Магазинни цени', 'job-index': 'Работи и рангове', resources: 'Индекс на ресурсите',
+        'command-index': 'Указател на командите', 'command-indexHelp': 'Избери команда за подробности, включително нужните права и условия, когато са посочени в главата.',
+        searchResults: 'Резултати от търсенето', noResults: 'Няма съвпадения.', category: 'Категория', region: 'Регион', all: 'Всички',
+        copy: 'Копирай координати', copied: 'Координатите са копирани.', copyFallback: 'Избраните координати могат да се копират.',
+        zoomIn: 'Приближи', zoomOut: 'Отдалечи', reset: 'Цялата карта', mapHelp: 'Плъзни за преместване. Превърти или използвай + и − за мащаб. Стрелките местят картата, когато е на фокус.',
+        marker: 'Покажи на картата', goChapter: 'Към главата', name: 'Име', type: 'Вид', weight: 'Тегло', item: 'Предмет',
+        basePrice: 'Базова цена', town: 'Град', mode: 'Оферта', sale: 'Магазинът продава', buyback: 'Магазинът изкупува',
+        priceHelp: 'Цените са последната публична снимка на NPC каталога. Наличностите, репутацията и отстъпките в играта могат да ги променят.',
+        job: 'Работа', rank: 'Ранг', wage: 'На плащане', source: 'Ресурс', filter: 'Филтрирай', entries: 'записа',
+        'job-indexHelp': 'Плащането зависи от смяната и ранга. Интервалът за заплата е {minutes} минути.',
+        ingredient: 'Продукти и материали', requirement: 'Изисквания', seconds: 'сек.', level: 'Ниво / ранг', offer: 'Изкупуване', xp: 'опит',
+        recipesHelp: 'Рецептите са от конфигурациите на печките, книгите и работилниците. Показаните изкупни цени за изделия са базови, преди надбавката за качество.',
+        resourcesHelp: 'Индекс на ресурсите, които се зареждат от конфигурацията. Библиотеките и картите са описани според ролята им.',
+        itemsHelp: 'Каталог на предметите. Наличността и начинът на получаване зависят от магазините, рецептите и механиките.',
+        openGuide: 'Отвори книгата', language: 'Език', showMore: 'Покажи още', query: 'Търсене',
+        startHere: 'Започни оттук', chapters: 'глави', inSection: 'Глави в раздела', allCommands: 'Всички команди',
+        mapShort: 'Банки, лекари, магазини, гари и още - с координати.', itemsShort: 'Каталог на предметите с тегло.',
+        recipesShort: 'Какво се готви и изработва и от какво.', pricesShort: 'Какво продават и изкупуват магазините.',
+        'job-indexShort': 'Рангове и заплати на службите.', resourcesShort: 'Какво е включено на сървъра.',
+    },
+    en: {
+        subtitle: 'Player Guide', contents: 'Contents', search: 'Search the book', placeholder: 'Command, item, place…',
+        close: 'Close', home: 'Home', back: 'Back', previous: 'Previous chapter', next: 'Next chapter', related: 'Related topics',
+        map: 'Places and map', items: 'Items', recipes: 'Recipes', prices: 'Shop prices', 'job-index': 'Jobs and ranks', resources: 'Resource index',
+        'command-index': 'Command index', 'command-indexHelp': 'Select a command for details, including any permissions or requirements documented in its chapter.',
+        searchResults: 'Search results', noResults: 'No matches.', category: 'Category', region: 'Region', all: 'All',
+        copy: 'Copy coordinates', copied: 'Coordinates copied.', copyFallback: 'The selected coordinates are ready to copy.',
+        zoomIn: 'Zoom in', zoomOut: 'Zoom out', reset: 'Fit map', mapHelp: 'Drag to pan. Scroll or use + and − to zoom. Use arrow keys when the map is focused.',
+        marker: 'Show on map', goChapter: 'Read chapter', name: 'Name', type: 'Type', weight: 'Weight', item: 'Item',
+        basePrice: 'Base price', town: 'Town', mode: 'Offer', sale: 'Shop sells', buyback: 'Shop buys',
+        priceHelp: 'Prices come from the latest snapshot of the public NPC catalog. Stock, standing and discounts can change offers in game.',
+        job: 'Job', rank: 'Rank', wage: 'Per paycheck', source: 'Resource', filter: 'Filter', entries: 'entries',
+        'job-indexHelp': 'Pay depends on duty and rank. The paycheck interval is {minutes} minutes.',
+        ingredient: 'Ingredients and materials', requirement: 'Requirements', seconds: 'sec', level: 'Level / rank', offer: 'Buyback', xp: 'XP',
+        recipesHelp: 'Recipes come from the stove, cookbook and workshop configurations. Listed workshop buybacks are base prices before workmanship bonuses.',
+        resourcesHelp: 'Index of resources enabled in the server configuration. Libraries and maps are listed with their purpose.',
+        itemsHelp: 'Item catalog. Shops, recipes and gameplay determine whether and how players can obtain each item.',
+        openGuide: 'Open the book', language: 'Language', showMore: 'Show more', query: 'Search',
+        startHere: 'Start here', chapters: 'chapters', inSection: 'Chapters in this section', allCommands: 'All commands',
+        mapShort: 'Banks, doctors, shops, stations and more, with coordinates.', itemsShort: 'Item catalog with weights.',
+        recipesShort: 'What you can cook and craft, and from what.', pricesShort: 'What the shops sell and buy.',
+        'job-indexShort': 'Ranks and pay for every post.', resourcesShort: 'What the server runs.',
+    },
+};
+
+let lang = 'bg';
+try { if (!nui && localStorage.getItem('wr-wiki-language') === 'en') lang = 'en'; } catch {}
+const t = key => messages[lang][key] || key;
+const tr = value => typeof value === 'string' ? value : value?.[lang] || value?.en || value?.bg || '';
+const number = value => new Intl.NumberFormat(lang === 'bg' ? 'bg-BG' : 'en', { maximumFractionDigits: 2 }).format(value);
+const cash = value => '$' + Number(value).toFixed(2);
+const norm = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+const matches = (query, ...values) => norm(values.join(' ')).includes(norm(query.trim()));
+const hash = (id, pin) => '#' + encodeURIComponent(id) + (pin ? '/' + encodeURIComponent(pin) : '');
+const readHash = () => {
+    try { return location.hash.slice(1).split('/').map(decodeURIComponent); } catch { return []; }
+};
+
+function el(tag, value, cls) {
+    const element = document.createElement(tag);
+    if (value !== undefined) element.textContent = value;
+    if (cls) element.className = cls;
+    return element;
+}
+
+function link(id, label, pin) {
+    const a = el('a', label);
+    a.href = hash(id, pin);
+    return a;
+}
+
+function button(label, click, accessible) {
+    const b = el('button', label);
+    b.type = 'button';
+    b.addEventListener('click', click);
+    if (accessible) b.setAttribute('aria-label', accessible);
+    return b;
+}
+
+function route(id, pin) {
+    $('search').value = '';
+    if (location.hash === hash(id, pin)) render();
+    else location.hash = hash(id, pin);
+}
+
+function title(id) {
+    return topics.has(id) ? tr(topics.get(id).title) : sections.has(id) && !sections.get(id).page ? tr(sections.get(id).title) : t(id);
+}
+
+function cards(where, rows, cls) {
+    const grid = el('div', undefined, 'cards' + (cls ? ' ' + cls : ''));
+    for (const row of rows) {
+        const article = el('article', undefined, 'card');
+        const h = el('h2');
+        h.append(link(row.id, row.label || title(row.id), row.pin));
+        article.append(h);
+        if (row.detail) article.append(el('p', row.detail, 'summary'));
+        if (row.list) {
+            const ul = el('ul', undefined, 'card-links');
+            for (const id of row.list) { const li = el('li'); li.append(link(id, title(id))); ul.append(li); }
+            article.append(ul);
+        }
+        grid.append(article);
+    }
+    where.append(grid);
+}
+
+function excerpt(text, max = 150) {
+    const line = text.split('\n')[0];
+    if (line.length <= max) return line;
+    const cut = line.slice(0, max);
+    return cut.slice(0, Math.max(cut.lastIndexOf(' '), max * .6)).replace(/[\s,.;:–—-]+$/, '') + '…';
+}
+
+const sectionOf = id => sections.has(id) ? sections.get(id) : topics.get(id)?.section;
+const sectionDetail = s => s.page ? t(s.id + 'Short') : tr(s.summary);
+
+function navigation(current) {
+    const toc = $('toc');
+    toc.replaceChildren();
+    const home = link('home', t('home'));
+    if (current === 'home') home.setAttribute('aria-current', 'page');
+    toc.append(home);
+    const open = sectionOf(current)?.id;
+    for (const part of nav.parts) {
+        const group = el('div', undefined, 'toc-part');
+        group.append(el('h2', tr(part.title)));
+        for (const section of part.sections) {
+            const a = link(section.id, title(section.id));
+            a.className = 'toc-section';
+            if (section.id === current) a.setAttribute('aria-current', 'page');
+            else if (section.id === open) a.classList.add('open');
+            group.append(a);
+            if (section.id === open && !section.page) {
+                const sub = el('div', undefined, 'toc-sub');
+                for (const id of section.topics) {
+                    const ta = link(id, title(id));
+                    if (id === current) ta.setAttribute('aria-current', 'page');
+                    sub.append(ta);
+                }
+                group.append(sub);
+            }
+        }
+        toc.append(group);
+    }
+    toc.querySelector('.toc-sub [aria-current]')?.scrollIntoView({ block: 'nearest' });
+}
+
+let pageHistory = ['home'];
+let backing = false;
+let rendered = '';
+function render() {
+    const [asked, pin] = readHash();
+    const requested = aliases[asked] || asked;
+    const known = sections.has(requested) || topics.has(requested) || indexPages.includes(requested);
+    const id = known ? requested : 'home';
+    const content = $('content');
+    const crumbs = $('crumbs');
+    const pager = $('pager');
+    const search = $('search').value.trim();
+    navigation(id);
+    content.replaceChildren();
+    crumbs.replaceChildren(link('home', t('home')));
+    pager.replaceChildren();
+    if (search) { showSearch(content, search); return; }
+    if (id !== rendered) {
+        if (!backing && pageHistory.at(-1) !== id) pageHistory.push(id);
+        backing = false;
+        page.scrollTop = 0;
+        if (!nui) window.scrollTo(0, 0);
+        rendered = id;
+    }
+    const topic = topics.get(id);
+    const home = sectionOf(id);
+    if (home) crumbs.append(el('span', '›'), el('span', tr(home.part.title)));
+    if (topic) crumbs.append(el('span', '›'), link(topic.section.id, title(topic.section.id)));
+    if (id !== 'home') crumbs.append(el('span', '›'), el('span', title(id)));
+    content.append(el('h1', id === 'home' ? t('subtitle') : title(id)));
+    if (id === 'home') {
+        content.append(el('p', tr(data.intro), 'text'));
+        if (nav.start.length) {
+            const start = el('section', undefined, 'start-here');
+            start.append(el('h2', t('startHere')));
+            const row = el('ol');
+            for (const key of nav.start) { const li = el('li'); li.append(link(key, title(key))); row.append(li); }
+            start.append(row);
+            content.append(start);
+        }
+        for (const part of nav.parts) {
+            const block = el('section', undefined, 'part');
+            block.append(el('h2', tr(part.title), 'part-title'));
+            cards(block, part.sections.map(s => ({ id: s.id, detail: sectionDetail(s), list: s.page ? null : s.topics.slice(0, 4) })));
+            content.append(block);
+        }
+    } else if (sections.has(id) && !sections.get(id).page) {
+        const section = sections.get(id);
+        content.append(el('p', tr(section.summary), 'summary'));
+        if (id === 'commands') {
+            content.append(el('h2', t('allCommands')));
+            showIndex(content, 'command-index', pin);
+            content.append(el('h2', t('inSection'), 'section-gap'));
+        }
+        const list = el('ol', undefined, 'chapter-list');
+        for (const key of section.topics) {
+            const li = el('li');
+            li.append(link(key, title(key)), el('span', excerpt(tr(topics.get(key).text)), 'secondary'));
+            list.append(li);
+        }
+        content.append(list);
+    } else if (topic) {
+        const body = el('article', undefined, 'text');
+        for (const line of tr(topic.text).split('\n').filter(Boolean)) body.append(el('p', line));
+        content.append(body);
+        if (topic.related?.length) {
+            const block = el('section', undefined, 'related');
+            block.append(el('h2', t('related')));
+            cards(block, topic.related.slice(0, 4).map(key => ({ id: key, detail: topics.has(key) ? title(topics.get(key).section.id) : '' })));
+            content.append(block);
+        }
+    } else if (id === 'map') {
+        showMap(content, pin);
+    } else {
+        showIndex(content, id, pin);
+    }
+    const back = button(t('back'), () => {
+        pageHistory.pop();
+        backing = true;
+        route(pageHistory.at(-1) || 'home');
+    });
+    back.disabled = pageHistory.length < 2;
+    pager.append(back);
+    // reading order follows navigation.json; home and section pages lead into their first chapter
+    const steps = el('div', undefined, 'buttons');
+    const step = (key, label, cls) => {
+        if (!key) return;
+        const a = link(key, title(key));
+        a.className = 'step ' + cls;
+        a.prepend(el('small', label));
+        steps.append(a);
+    };
+    const i = order.indexOf(id);
+    if (i >= 0) {
+        step(order[i - 1], t('previous'), 'prev');
+        step(order[i + 1], t('next'), 'next');
+    } else if (id === 'home') step(order[0], t('next'), 'next');
+    else if (sections.has(id)) step(sections.get(id).topics[0], t('next'), 'next');
+    pager.append(steps);
+}
+
+function filterList(where, rows, renderItem) {
+    let limit = 80;
+    const result = el('div');
+    function draw() {
+        result.replaceChildren();
+        renderItem(result, rows.slice(0, limit));
+        if (rows.length > limit) result.append(button(t('showMore'), () => { limit += 80; draw(); }));
+    }
+    where.append(result);
+    draw();
+}
+
+function table(where, headers, rows) {
+    const wrap = el('div', undefined, 'table-scroll');
+    const table = el('table');
+    const header = table.createTHead().insertRow();
+    for (const label of headers) { const th = el('th', label); th.scope = 'col'; header.append(th); }
+    const body = table.createTBody();
+    for (const row of rows) {
+        const tr = body.insertRow();
+        for (const value of row) {
+            const td = tr.insertCell();
+            if (value instanceof Node) td.append(value); else td.textContent = value;
+        }
+    }
+    wrap.append(table);
+    where.append(wrap);
+}
+
+function showIndex(content, id, initialFilter) {
+    const query = el('input');
+    query.type = 'search';
+    query.placeholder = t('placeholder');
+    query.setAttribute('aria-label', t('filter'));
+    query.value = initialFilter || '';
+    const output = el('div');
+    const note = messages[lang][id + 'Help'];
+    if (note) content.append(el('p', note.replace('{minutes}', data.paycheckMinutes), 'summary'));
+    content.append(query, output);
+    const itemById = new Map(data.items.map(item => [item.id, item]));
+    const itemName = id => tr(itemById.get(id)?.label) || id;
+    const stationLabel = key => {
+        const names = {
+            all: { bg: 'Печка или огън', en: 'Stove or campfire' },
+            stove: { bg: 'Печка', en: 'Stove' },
+            blacksmith: { bg: 'Ковачница', en: 'Forge' },
+            tanner: { bg: 'Кожарница', en: 'Tannery' },
+            carpenter: { bg: 'Дърводелница', en: 'Carpentry workshop' },
+            herbalism: { bg: 'Билкарство', en: 'Herbalism' },
+            'crafting-book': { bg: 'Книга за изработка', en: 'Crafting book' },
+            smelter: { bg: 'Топилня', en: 'Smelter' },
+        };
+        return tr(names[key]) || key;
+    };
+    function draw() {
+        const q = query.value;
+        const selectors = {
+            'command-index': () => [
+                [title('commands'), t('related')],
+                data.commands.filter(cmd => matches(q, '/' + cmd.id, title(cmd.chapter))).map(cmd =>
+                    [link(cmd.chapter, '/' + cmd.id), title(cmd.chapter)]),
+            ],
+            resources: () => [
+                [t('source'), t('type'), t('related')],
+                data.resources.filter(r => matches(q, r.id, r.group, tr(r.description))).map(r =>
+                    [r.id, tr(r.description), link(r.chapter, title(r.chapter))]),
+            ],
+            items: () => [
+                [t('name'), 'ID', t('category'), t('weight')],
+                data.items.filter(r => matches(q, r.id, tr(r.label), tr(r.description), r.category)).map(r =>
+                    [el('span', tr(r.label) + (tr(r.description) ? ' · ' + tr(r.description) : '')), r.id, tr(data.itemCategories?.[r.category]) || r.category, number(r.weight) + ' g']),
+            ],
+            'job-index': () => [
+                [t('job'), t('rank'), t('wage')],
+                data.jobs.flatMap(r => r.grades.filter(g => matches(q, r.id, tr(r.label), tr(g.label))).map(g =>
+                    [tr(r.label), tr(g.label), cash(g.payment)])),
+            ],
+            prices: () => [
+                [t('item'), t('town'), t('mode'), t('basePrice')],
+                data.prices.filter(r => matches(q, r.item, tr(itemById.get(r.item)?.label), tr(r.town), t(r.mode))).map(r =>
+                    [tr(itemById.get(r.item)?.label) || r.item, tr(r.town), t(r.mode), cash(r.price)]),
+            ],
+            recipes: () => [
+                [t('item'), t('ingredient'), t('requirement'), t('offer')],
+                data.recipes.filter(r => matches(q, r.id, r.out.item, itemName(r.out.item), r.book || '',
+                    ...(Array.isArray(r.station) ? r.station : [r.station]).map(stationLabel),
+                    ...r.inputs.flatMap(input => input.any || [input.item]).map(itemName))).map(r => [
+                    link('items', r.out.amount + ' × ' + itemName(r.out.item), r.out.item),
+                    r.inputs.map(input => input.amount + ' × ' + (input.any || [input.item]).map(itemName).join(' / ')).join(', '),
+                    [r.rank ? t('level') + ' ' + r.rank : '', r.xp !== undefined ? r.xp + ' ' + t('xp') : '',
+                        r.seconds + ' ' + t('seconds'),
+                        (Array.isArray(r.station) ? r.station : [r.station]).map(stationLabel).join(' / '),
+                        r.book ? itemName(r.book) : '', r.job || '',
+                        ...(r.tools || []).map(tool => (tool.amount || 1) + ' × ' + itemName(tool.item))].filter(Boolean).join(' · '),
+                    r.price?.price ? cash(r.price.price) : '—',
+                ]),
+            ],
+        };
+        const [headers, rows] = selectors[id]();
+        output.replaceChildren(el('p', rows.length ? rows.length + ' ' + t('entries') : t('noResults'), 'summary'));
+        if (rows.length) filterList(output, rows, (where, subset) => table(where, headers, subset));
+    }
+    query.addEventListener('input', draw);
+    draw();
+}
+
+function showSearch(content, query) {
+    const hits = [...topics.values()].filter(row => matches(query, row.id, tr(row.title), tr(row.text)))
+        .map(row => ({ id: row.id, detail: tr(row.section.title) }));
+    for (const id of indexPages) if (matches(query, title(id))) hits.push({ id });
+    for (const pin of data.locations) {
+        if (matches(query, tr(pin.label), tr(data.regions[pin.region]), tr(data.categories[pin.category]))) {
+            hits.push({ id: 'map', pin: pin.id, label: tr(pin.label), detail: tr(data.categories[pin.category]) });
+        }
+    }
+    for (const r of data.resources) {
+        if (matches(query, r.id, tr(r.description))) hits.push({ id: r.chapter, label: r.id, detail: tr(r.description) });
+    }
+    for (const item of data.items) {
+        if (matches(query, item.id, tr(item.label))) hits.push({ id: 'items', pin: item.id, label: tr(item.label), detail: item.id });
+    }
+    content.append(el('h1', t('searchResults')));
+    if (!hits.length) { content.append(el('p', t('noResults'))); return; }
+    filterList(content, hits, cards);
+}
+
+function field(label, options) {
+    const wrap = el('label', label);
+    const control = el('select');
+    for (const [value, text] of [['', t('all')], ...options]) {
+        const option = el('option', text);
+        option.value = value;
+        control.append(option);
+    }
+    wrap.append(control);
+    return { wrap, control };
+}
+
+async function copyCoords(value, parent) {
+    try {
+        await navigator.clipboard.writeText(value);
+        $('status').textContent = t('copied');
+    } catch {
+        const input = el('input');
+        input.value = value;
+        input.readOnly = true;
+        parent.append(input);
+        input.select();
+        if (document.execCommand('copy')) {
+            input.remove();
+            $('status').textContent = t('copied');
+        } else {
+            input.setAttribute('aria-label', t('copyFallback'));
+        }
+    }
+}
+
+function svgElement(tag, attrs = {}) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+    return node;
+}
+
+function showMap(content, pinId) {
+    content.append(el('p', t('mapHelp'), 'summary'));
+    const selectedPin = data.locations.find(pin => pin.id === pinId);
+    const category = field(t('category'), Object.entries(data.categories).map(([key, value]) => [key, tr(value)]));
+    const region = field(t('region'), Object.entries(data.regions).map(([key, value]) => [key, tr(value)]));
+    const filters = el('div', undefined, 'filters');
+    filters.append(category.wrap, region.wrap);
+    const layout = el('div', undefined, 'map-layout');
+    const shell = el('div', undefined, 'map-shell');
+    const list = el('ul', undefined, 'map-list');
+    const svg = svgElement('svg', { tabindex: '0', role: 'img', 'aria-label': t('map') });
+    const tools = el('div', undefined, 'buttons');
+    shell.append(svg, tools);
+    layout.append(shell, list);
+    content.append(filters, layout);
+
+    let pins = [], selected = selectedPin?.id;
+    const bounds = data.mapBounds;
+    const baseWidth = bounds.maxX - bounds.minX;
+    const baseHeight = bounds.maxY - bounds.minY;
+    const worldWidth = Math.max(baseWidth, baseHeight * 750 / 540);
+    const worldHeight = worldWidth * 540 / 750;
+    const midX = (bounds.minX + bounds.maxX) / 2;
+    const midY = -(bounds.minY + bounds.maxY) / 2;
+    let view;
+    const reset = () => { view = { x: midX - worldWidth / 2, y: midY - worldHeight / 2, w: worldWidth, h: worldHeight }; };
+    reset();
+
+    function paint() {
+        svg.setAttribute('viewBox', [view.x, view.y, view.w, view.h].join(' '));
+        svg.replaceChildren();
+        if (data.mapImageUrl && /^(?:\.\/)?[\w/-]+\.(?:png|webp|jpe?g)$/i.test(data.mapImageUrl)) {
+            svg.append(svgElement('image', {
+                href: data.mapImageUrl, x: bounds.minX, y: -bounds.maxY, width: baseWidth, height: baseHeight,
+                preserveAspectRatio: 'none',
+            }));
+        }
+        const step = view.w > 7000 ? 1000 : view.w > 2400 ? 500 : 100;
+        for (let x = Math.ceil(view.x / step) * step; x < view.x + view.w; x += step) {
+            svg.append(svgElement('path', { d: 'M' + x + ' ' + view.y + 'v' + view.h, stroke: '#6e5437', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' }));
+            const label = svgElement('text', { x: x + view.w / 220, y: view.y + view.h / 18, fill: '#c1a477', 'font-size': view.w / 58 });
+            label.textContent = x;
+            svg.append(label);
+        }
+        for (let y = Math.ceil(view.y / step) * step; y < view.y + view.h; y += step) {
+            svg.append(svgElement('path', { d: 'M' + view.x + ' ' + y + 'h' + view.w, stroke: '#6e5437', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' }));
+            const label = svgElement('text', { x: view.x + view.w / 150, y: y - view.h / 120, fill: '#c1a477', 'font-size': view.w / 58 });
+            label.textContent = -y;
+            svg.append(label);
+        }
+        for (const pin of pins) {
+            const on = pin.id === selected;
+            const dot = svgElement('circle', { cx: pin.x, cy: -pin.y, r: view.w / (on ? 72 : 105), fill: on ? '#fff0ac' : '#e7a060', stroke: '#201610', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'data-pin': pin.id });
+            const tooltip = svgElement('title');
+            tooltip.textContent = tr(pin.label);
+            dot.append(tooltip);
+            svg.append(dot);
+        }
+    }
+
+    function select(pin, pan) {
+        selected = pin.id;
+        if (pan) {
+            view.w = Math.min(view.w, worldWidth / 5);
+            view.h = view.w * 540 / 750;
+            view.x = pin.x - view.w / 2;
+            view.y = -pin.y - view.h / 2;
+        }
+        paint();
+        for (const row of list.children) row.classList.toggle('selected', row.dataset.id === selected);
+    }
+
+    function draw() {
+        pins = data.locations.filter(pin => (!category.control.value || category.control.value === pin.category)
+            && (!region.control.value || region.control.value === pin.region));
+        list.replaceChildren();
+        if (!pins.length) list.append(el('li', t('noResults')));
+        for (const pin of pins) {
+            const row = el('li');
+            row.dataset.id = pin.id;
+            row.classList.toggle('selected', pin.id === selected);
+            const coordinates = [pin.x, pin.y, pin.z].map(n => n.toFixed(2)).join(', ');
+            const actions = el('div', undefined, 'buttons');
+            actions.append(button(t('marker'), () => select(pin, true)), button(t('copy'), () => copyCoords(coordinates, row)), link(pin.chapter, t('goChapter')));
+            row.append(el('h3', tr(pin.label)), el('div', tr(data.regions[pin.region]) + ' · ' + tr(data.categories[pin.category]), 'secondary'),
+                el('code', coordinates, 'coords'), actions);
+            list.append(row);
+        }
+        paint();
+    }
+
+    function zoom(factor, x = .5, y = .5) {
+        const width = Math.min(worldWidth * 1.35, Math.max(190, view.w * factor));
+        const height = width * 540 / 750;
+        view = { x: view.x + (view.w - width) * x, y: view.y + (view.h - height) * y, w: width, h: height };
+        paint();
+    }
+    tools.append(button('+', () => zoom(.72), t('zoomIn')), button('−', () => zoom(1.38), t('zoomOut')), button(t('reset'), () => { reset(); paint(); }));
+    svg.addEventListener('wheel', event => {
+        event.preventDefault();
+        const rect = svg.getBoundingClientRect();
+        zoom(event.deltaY < 0 ? .86 : 1.16, (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+    }, { passive: false });
+    svg.addEventListener('keydown', event => {
+        const moves = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+        if (moves[event.key]) {
+            const [x, y] = moves[event.key];
+            view.x += x * view.w / 8;
+            view.y += y * view.h / 8;
+            paint();
+        } else if (event.key === '+') zoom(.72);
+        else if (event.key === '-') zoom(1.38);
+        else return;
+        event.preventDefault();
+    });
+    let drag;
+    svg.addEventListener('pointerdown', event => {
+        if (event.button !== 0) return;
+        drag = { x: event.clientX, y: event.clientY, id: event.pointerId, pin: event.target.dataset.pin, moved: false };
+        svg.setPointerCapture(event.pointerId);
+    });
+    svg.addEventListener('pointermove', event => {
+        if (drag?.id !== event.pointerId) return;
+        const dx = event.clientX - drag.x;
+        const dy = event.clientY - drag.y;
+        if (!drag.moved && Math.hypot(dx, dy) < 3) return;
+        const rect = svg.getBoundingClientRect();
+        view.x -= dx * view.w / rect.width;
+        view.y -= dy * view.h / rect.height;
+        Object.assign(drag, { x: event.clientX, y: event.clientY, moved: true });
+        paint();
+    });
+    svg.addEventListener('pointerup', event => {
+        if (drag?.id !== event.pointerId) return;
+        const pin = data.locations.find(row => row.id === drag.pin);
+        if (pin && !drag.moved) {
+            select(pin, false);
+            list.querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
+        }
+        drag = undefined;
+    });
+    svg.addEventListener('pointercancel', () => { drag = undefined; });
+    category.control.addEventListener('change', draw);
+    region.control.addEventListener('change', draw);
+    draw();
+    if (selectedPin) select(selectedPin, true);
+}
+
+function localize() {
+    document.documentElement.lang = lang;
+    $('language').value = lang;
+    $('subtitle').textContent = t('subtitle');
+    $('toc-toggle').textContent = t('contents');
+    $('search-label').textContent = t('search');
+    $('search').placeholder = t('placeholder');
+    $('close').textContent = t('close');
+    $('language-label').textContent = t('language');
+}
+
+function post(action) {
+    return fetch('https://' + GetParentResourceName() + '/' + action, {
+        method: 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: '{}',
+    }).then(response => response.json());
+}
+
+let heartbeat;
+function hideBook() {
+    clearInterval(heartbeat);
+    book.hidden = true;
+    document.body.classList.remove('active');
+}
+
+function closeBook() {
+    post('close').then(hideBook).catch(() => { /* Lua watchdog releases focus if callbacks stop. */ clearInterval(heartbeat); });
+}
+
+document.body.classList.toggle('nui', nui);
+$('close').hidden = !nui;
+$('close').addEventListener('click', closeBook);
+$('search').addEventListener('input', render);
+$('toc-toggle').addEventListener('click', () => {
+    const visible = $('sidebar').classList.toggle('visible');
+    $('toc-toggle').setAttribute('aria-expanded', String(visible));
+    if (visible) $('search').focus();
+});
+$('language').addEventListener('change', event => {
+    lang = event.target.value;
+    try { if (!nui) localStorage.setItem('wr-wiki-language', lang); } catch {}
+    localize();
+    render();
+});
+document.addEventListener('click', event => {
+    const a = event.target.closest('a[href^="#"]');
+    if (!a || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    $('sidebar').classList.remove('visible');
+    $('toc-toggle').setAttribute('aria-expanded', 'false');
+    const [id, pin] = a.hash.slice(1).split('/').map(decodeURIComponent);
+    route(id, pin);
+});
+window.addEventListener('hashchange', render);
+document.addEventListener('keydown', event => {
+    if (nui && !book.hidden && event.key === 'Escape') {
+        event.preventDefault();
+        if (!event.repeat) closeBook();
+    }
+});
+if (nui) {
+    window.addEventListener('message', event => {
+        if (event.data?.action === 'close') { hideBook(); return; }
+        if (event.data?.action !== 'open') return;
+        lang = event.data.language?.toLowerCase().startsWith('en') ? 'en' : 'bg';
+        $('search').value = '';
+        localize();
+        render();
+        document.body.classList.add('active');
+        book.hidden = false;
+        page.focus();
+        clearInterval(heartbeat);
+        const ping = () => post('heartbeat').then(result => { if (!result.open) hideBook(); }).catch(hideBook);
+        heartbeat = setInterval(ping, 3000);
+    });
+    post('ready').catch(() => {});
+} else {
+    localize();
+    render();
+    book.hidden = false;
+}
