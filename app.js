@@ -5,7 +5,7 @@ const nui = typeof GetParentResourceName === 'function';
 const $ = id => document.getElementById(id);
 const book = $('book');
 const page = $('page');
-const indexPages = ['map', 'cities', 'command-index', 'items', 'recipes', 'prices', 'job-index',
+const indexPages = ['map', 'cities', 'command-index', 'items', 'recipes', 'prices', 'job-index', 'bookmarks', 'activity',
     ...(data.resources.length ? ['resources'] : [])];
 const itemById = new Map(data.items.map(item => [item.id, item]));
 const itemName = id => tr(itemById.get(id)?.label) || id;
@@ -33,7 +33,18 @@ const aliases = { 'command-index': 'commands' };
 for (const s of data.sections) if (!sections.has(s.id) && topics.has(s.entries[0]?.id)) aliases[s.id] = topics.get(s.entries[0].id).section.id;
 const messages = {
     bg: {
+        bookmarks: 'Отметки', bookmark: 'Добави отметка', unbookmark: 'Премахни отметката',
+        continueReading: 'Продължи от последната страница', noBookmarks: 'Запази полезна страница с „Добави отметка“.',
+        textSize: 'Размер на текста', standard: 'Стандартен текст', large: 'Едър текст', extra: 'Много едър текст',
+        activity: 'Стъпки по задача', activities: 'Какво искаш да направиш?',
+        goodExample: 'Допустимо', badExample: 'Нарушение', copyLink: 'Копирай връзка към правилото', linkCopied: 'Връзката е копирана.',
+        waypoint: 'Отбележи на картата', clearWaypoint: 'Премахни маркера', waypointSet: 'Маркерът е добавен на картата в играта.',
+        waypointCleared: 'Маркерът е премахнат.', waypointFailed: 'Маркерът не може да бъде променен сега.',
+        wantBuy: 'Купувам', wantSell: 'Продавам', priceOrder: 'Подреждане', lowFirst: 'Най-ниска цена', highFirst: 'Най-висока цена',
+        cityTrade: 'Покупка и продажба', buyHere: 'Какво можеш да купиш', sellHere: 'Къде да продадеш',
+        didYouMean: 'Може би търсиш', visualExample: 'Пример от менюто',
         cities: 'Градове и услуги', citiesShort: 'Услуги по градове и първа обиколка във Валънтайн.',
+        activityShort: 'Първи пари, лекар, продажба на добив и първи кон.',
         firstRoute: 'Първите 30 минути във Валънтайн', coordinates: 'Координати', locations: 'Места', moreDetails: 'Цени, условия и още подробности',
         singleItem: 'Справка за предмета', madeBy: 'Как се получава', usedBy: 'В какво се използва',
         noSources: 'Няма записан магазин или рецепта за получаване. Провери свързаните дейности.',
@@ -62,7 +73,18 @@ const messages = {
         'job-indexShort': 'Рангове и заплати на службите.', resourcesShort: 'Какво е включено на сървъра.',
     },
     en: {
+        bookmarks: 'Bookmarks', bookmark: 'Add bookmark', unbookmark: 'Remove bookmark',
+        continueReading: 'Continue from the last page', noBookmarks: 'Use Add bookmark to save a useful page.',
+        textSize: 'Text size', standard: 'Standard text', large: 'Large text', extra: 'Extra-large text',
+        activity: 'Task walkthrough', activities: 'What would you like to do?',
+        goodExample: 'Allowed', badExample: 'Violation', copyLink: 'Copy link to this rule', linkCopied: 'Link copied.',
+        waypoint: 'Mark on the game map', clearWaypoint: 'Remove game marker', waypointSet: 'Marker added to the game map.',
+        waypointCleared: 'Game marker removed.', waypointFailed: 'The game marker could not be changed.',
+        wantBuy: 'I want to buy', wantSell: 'I want to sell', priceOrder: 'Sort order', lowFirst: 'Lowest price', highFirst: 'Highest price',
+        cityTrade: 'Buying and selling', buyHere: 'What to buy', sellHere: 'Where to sell',
+        didYouMean: 'Did you mean', visualExample: 'Menu example',
         cities: 'Towns and services', citiesShort: 'Services by town and a first tour of Valentine.',
+        activityShort: 'First earnings, a doctor, selling supplies and getting a horse.',
         firstRoute: 'Your first 30 minutes in Valentine', coordinates: 'Coordinates', locations: 'Places', moreDetails: 'Prices, requirements and further details',
         singleItem: 'Item reference', madeBy: 'How to obtain it', usedBy: 'Where it is used',
         noSources: 'No shop or recipe is listed as a source. Check the related activities.',
@@ -100,9 +122,11 @@ const number = value => new Intl.NumberFormat(lang === 'bg' ? 'bg-BG' : 'en', { 
 const cash = value => '$' + Number(value).toFixed(2);
 const norm = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 const tokens = value => norm(value).match(/[\p{L}\p{N}]+/gu) || [];
+const synonyms = (data.editorial?.synonyms || []).map(group => group.map(value => tokens(value).join(' ')));
 const matches = (query, ...values) => {
     const haystack = tokens(values.join(' ')).join(' ');
-    return tokens(query).every(word => haystack.includes(word));
+    return tokens(query).every(word => haystack.includes(word) ||
+        synonyms.some(group => group.includes(word) && group.some(alias => haystack.includes(alias))));
 };
 const hash = (id, pin) => '#' + encodeURIComponent(id) + (pin ? '/' + encodeURIComponent(pin) : '');
 const readHash = () => {
@@ -131,14 +155,54 @@ function button(label, click, accessible) {
 }
 
 function route(id, pin) {
-    $('search').value = '';
-    const target = hash(id, pin);
-    if (location.hash !== target) history.pushState({ depth: depth() + 1 }, '', target);
+    go(hash(id, pin));
+}
+
+function go(target) {
+    if (location.hash !== target) {
+        history.replaceState({ ...history.state, scroll: readerScroll() }, '');
+        history.pushState({ depth: depth() + 1 }, '', target);
+    }
+    $('search').value = readHash()[0] === 'search' ? readHash()[1] || '' : '';
     render();
 }
 
 function title(id) {
     return topics.has(id) ? tr(topics.get(id).title) : sections.has(id) && !sections.get(id).page ? tr(sections.get(id).title) : t(id);
+}
+
+function stored(key, fallback) {
+    try { return JSON.parse(localStorage.getItem('wr-wiki-' + key)) ?? fallback; } catch { return fallback; }
+}
+
+function remember(key, value) {
+    try { localStorage.setItem('wr-wiki-' + key, JSON.stringify(value)); } catch {}
+}
+
+let bookmarks = stored('bookmarks', []);
+if (!Array.isArray(bookmarks)) bookmarks = [];
+let lastPage = stored('last-page', '');
+const readerScroll = () => nui ? page.scrollTop : window.scrollY;
+function scrollReader(top) {
+    if (nui) page.scrollTop = top;
+    else window.scrollTo(0, top);
+}
+
+function savedLink(value) {
+    if (typeof value !== 'string' || !value.startsWith('#')) return null;
+    let id, pin;
+    try { [id, pin] = value.slice(1).split('/').map(decodeURIComponent); } catch { return null; }
+    if (!topics.has(id) && !sections.has(id) && !indexPages.includes(id)) return null;
+    if (id === 'bookmarks') return null;
+    const label = {
+        map: () => tr(data.locations.find(point => point.id === pin)?.label),
+        cities: () => tr(data.cities[pin]),
+        items: () => itemById.has(pin) ? itemName(pin) : '',
+        recipes: () => itemById.has(data.recipes.find(recipe => recipe.id === pin)?.out.item) ?
+            itemName(data.recipes.find(recipe => recipe.id === pin).out.item) : '',
+        activity: () => tr(data.editorial.activities[pin]?.title),
+    }[id]?.();
+    return link(id, label || title(id), pin);
 }
 
 function cards(where, rows, cls) {
@@ -205,9 +269,13 @@ let staffGeneration = 0;
 let staffOpen = false;
 const mapMemory = new Map();
 history.replaceState({ depth: 0 }, '');
+if (readHash()[0] === 'search') $('search').value = readHash()[1] || '';
 
 function backFromPage() {
-    if (depth() > 0) history.back();
+    if (depth() > 0) {
+        history.replaceState({ ...history.state, scroll: readerScroll() }, '');
+        history.back();
+    }
     else route('home');
 }
 
@@ -215,7 +283,7 @@ function depth() {
     return history.state?.depth ?? 0;
 }
 
-function render() {
+function render(restoreScroll = false) {
     staffOpen = false;
     staffGeneration++;
     const [asked, pin] = readHash();
@@ -225,17 +293,20 @@ function render() {
     const content = $('content');
     const crumbs = $('crumbs');
     const pager = $('pager');
-    const search = $('search').value.trim();
+    const search = asked === 'search' ? pin?.trim() : '';
     navigation(id);
     content.replaceChildren();
     crumbs.replaceChildren(link('home', t('home')));
     pager.replaceChildren();
-    if (search) { showSearch(content, search); return; }
-    const routeKey = hash(id, pin);
+    const routeKey = search ? hash('search', pin) : hash(id, pin);
     if (routeKey !== rendered) {
-        page.scrollTop = 0;
-        if (!nui) window.scrollTo(0, 0);
+        scrollReader(0);
         rendered = routeKey;
+    }
+    if (search) {
+        showSearch(content, search);
+        if (restoreScroll) scrollReader(history.state?.scroll || 0);
+        return;
     }
     const topic = topics.get(id);
     const home = sectionOf(id);
@@ -246,8 +317,36 @@ function render() {
         id === 'cities' && data.cities[pin] ? tr(data.cities[pin]) : null;
     if (entryLabel) crumbs.append(el('span', '›'), el('span', entryLabel));
     content.append(el('h1', entryLabel || (id === 'home' ? t('subtitle') : title(id))));
+    if (id !== 'home' && id !== 'bookmarks') {
+        lastPage = hash(id, pin);
+        remember('last-page', lastPage);
+        const actions = el('div', undefined, 'buttons reader-actions');
+        const key = lastPage;
+        const toggle = button(t(bookmarks.includes(key) ? 'unbookmark' : 'bookmark'), () => {
+            const active = !bookmarks.includes(key);
+            bookmarks = active ? [...bookmarks, key] : bookmarks.filter(value => value !== key);
+            remember('bookmarks', bookmarks);
+            toggle.textContent = t(active ? 'unbookmark' : 'bookmark');
+            toggle.setAttribute('aria-pressed', String(active));
+        });
+        toggle.setAttribute('aria-pressed', String(bookmarks.includes(key)));
+        actions.append(toggle);
+        if (data.editorial.rules[id]) actions.append(button(t('copyLink'), () => {
+            const current = nui ? data.editorial.publicUrl + hash(id) : location.href;
+            copyValue(current, actions, 'linkCopied');
+        }));
+        content.append(actions);
+    }
     if (id === 'home') {
         content.append(el('p', tr(data.intro), 'text'));
+        const resume = savedLink(lastPage);
+        if (resume) {
+            const paragraph = el('p', t('continueReading') + ' · ');
+            paragraph.append(resume);
+            content.append(paragraph);
+        }
+        content.append(el('h2', t('activities')));
+        showActivities(content);
         if (nav.start.length) {
             const start = el('section', undefined, 'start-here');
             start.append(el('h2', t('startHere')));
@@ -287,6 +386,14 @@ function render() {
         for (const line of tr(topic.text).split('\n').filter(Boolean)) details.append(el('p', line));
         if (topic.practical) body.append(details);
         content.append(body);
+        if (data.editorial.rules[id]) showRule(content, data.editorial.rules[id]);
+        for (const image of data.editorial.images[id] || []) {
+            const figure = el('figure', undefined, 'guide-figure text');
+            const img = el('img');
+            Object.assign(img, { src: image.file, alt: tr(image.alt), loading: 'lazy', width: image.width, height: image.height });
+            figure.append(img, el('figcaption', t('visualExample') + ' · ' + tr(image.caption), 'summary'));
+            content.append(figure);
+        }
         const places = data.locations.filter(pin => pin.chapter === id);
         if (places.length) {
             content.append(el('h2', t('locations')));
@@ -302,6 +409,10 @@ function render() {
         showMap(content, pin);
     } else if (id === 'cities') {
         showCities(content, pin);
+    } else if (id === 'activity') {
+        showActivities(content, pin);
+    } else if (id === 'bookmarks') {
+        showBookmarks(content);
     } else if (id === 'items' && itemById.has(pin)) {
         showItem(content, pin);
     } else {
@@ -326,6 +437,52 @@ function render() {
     } else if (id === 'home') step(order[0], t('next'), 'next');
     else if (sections.has(id)) step(sections.get(id).topics[0], t('next'), 'next');
     pager.append(steps);
+    if (restoreScroll) scrollReader(history.state?.scroll || 0);
+}
+
+function showActivities(content, id) {
+    const activities = data.editorial.activities;
+    if (!activities[id]) {
+        cards(content, Object.entries(activities).map(([pin, task]) => ({
+            id: 'activity', pin, label: tr(task.title), detail: tr(task.intro),
+        })));
+        return;
+    }
+    const task = activities[id];
+    content.append(el('h2', tr(task.title)), el('p', tr(task.intro), 'summary'));
+    const list = el('ol', undefined, 'guide-steps text');
+    for (const step of task.steps) {
+        const row = el('li', tr(step.text) + ' ');
+        if (step.link) row.append(savedLink(step.link));
+        list.append(row);
+    }
+    content.append(list, link('activity', t('activities')));
+}
+
+function showBookmarks(content) {
+    const list = el('ul', undefined, 'guide-steps');
+    for (const key of bookmarks) {
+        const anchor = savedLink(key);
+        if (!anchor) continue;
+        const row = el('li');
+        row.append(anchor, document.createTextNode(' '), button(t('unbookmark'), () => {
+            bookmarks = bookmarks.filter(value => value !== key);
+            remember('bookmarks', bookmarks);
+            render();
+        }));
+        list.append(row);
+    }
+    content.append(list.childElementCount ? list : el('p', t('noBookmarks')));
+}
+
+function showRule(content, examples) {
+    const block = el('div', undefined, 'rule-examples text');
+    for (const [label, text] of [['goodExample', examples.allowed], ['badExample', examples.violation]]) {
+        const article = el('article');
+        article.append(el('h3', t(label)), el('p', tr(text)));
+        block.append(article);
+    }
+    content.append(block);
 }
 
 function filterList(where, rows, renderItem) {
@@ -427,6 +584,26 @@ function showCities(content, id) {
         }
         content.append(list);
     }
+    content.append(el('h2', t('cityTrade')));
+    for (const [mode, label, itemIds] of [
+        ['sale', 'buyHere', ['pickaxe', 'axe', 'weapon_fishingrod', 'canteen']],
+        ['buyback', 'sellHere', ['raw_meat', 'cooked_meat', 'bread_sour']],
+    ]) {
+        const paragraph = el('p', t(label) + ' · ');
+        paragraph.append(link('prices', t(mode === 'sale' ? 'wantBuy' : 'wantSell'), [id, mode].join(':')));
+        content.append(paragraph);
+        const rows = data.prices.filter(offer => offer.city === id && offer.mode === mode && itemIds.includes(offer.item));
+        if (rows.length) table(content, [t('item'), t('name'), t('basePrice')], rows.map(offer => [
+            link('items', itemName(offer.item), offer.item), offerPlace(offer), cash(offer.price),
+        ]));
+    }
+    if (pins.some(pin => pin.category === 'forge') && data.oreBuyback.length) {
+        const forge = pins.find(pin => pin.category === 'forge');
+        content.append(link('map', tr(forge.label), forge.id), el('p', tr(data.editorial.oreIntro), 'summary'));
+        table(content, [t('item'), t('basePrice')], data.oreBuyback.map(offer => [
+            link('items', itemName(offer.item), offer.item), cash(offer.price),
+        ]));
+    }
     content.append(el('h2', t('locations')));
     table(content, [t('name'), t('category'), t('related')], pins.map(pin => [
         link('map', tr(pin.label), pin.id), tr(data.categories[pin.category]), link(pin.chapter, title(pin.chapter)),
@@ -439,12 +616,25 @@ function showIndex(content, id, initialFilter) {
     query.type = 'search';
     query.placeholder = t('placeholder');
     query.setAttribute('aria-label', t('filter'));
-    query.value = initialFilter || '';
+    query.value = id === 'prices' ? '' : initialFilter || '';
     const output = el('div');
     const note = messages[lang][id + 'Help'];
     if (note) content.append(el('p', note.replace('{minutes}', data.paycheckMinutes), 'summary'));
     content.append(query, output);
-    if (id === 'prices') priceTitle(content);
+    let town, mode, sort;
+    if (id === 'prices') {
+        priceTitle(content);
+        town = field(t('town'), Object.entries(data.cities).map(([key, value]) => [key, tr(value)]));
+        mode = field(t('mode'), [['sale', t('wantBuy')], ['buyback', t('wantSell')]]);
+        sort = field(t('priceOrder'), [['asc', t('lowFirst')], ['desc', t('highFirst')]]);
+        const [city, kind] = (initialFilter || '').split(':');
+        if (data.cities[city]) town.control.value = city;
+        if (['sale', 'buyback'].includes(kind)) mode.control.value = kind;
+        const filters = el('div', undefined, 'filters');
+        filters.append(town.wrap, mode.wrap, sort.wrap);
+        output.before(filters);
+        for (const filter of [town, mode, sort]) filter.control.addEventListener('change', draw);
+    }
     const stationLabel = key => {
         const names = {
             all: { bg: 'Печка или огън', en: 'Stove or campfire' },
@@ -483,7 +673,10 @@ function showIndex(content, id, initialFilter) {
             ],
             prices: () => [
                 [t('item'), t('town'), t('mode'), t('basePrice')],
-                data.prices.filter(r => matches(q, r.item, tr(itemById.get(r.item)?.label), tr(r.town), t(r.mode))).map(r =>
+                data.prices.filter(r => (!town.control.value || town.control.value === r.city) &&
+                    (!mode.control.value || mode.control.value === r.mode) &&
+                    matches(q, r.item, tr(itemById.get(r.item)?.label), tr(r.town), t(r.mode))).sort((a, b) =>
+                    sort.control.value === 'asc' ? a.price - b.price : sort.control.value === 'desc' ? b.price - a.price : 0).map(r =>
                     [link('items', itemName(r.item), r.item), offerPlace(r), offerMode(r), cash(r.price)]),
             ],
             recipes: () => [
@@ -498,7 +691,7 @@ function showIndex(content, id, initialFilter) {
                         (Array.isArray(r.station) ? r.station : [r.station]).map(stationLabel).join(' / '),
                         r.book ? itemName(r.book) : '', r.job || '',
                         ...(r.tools || []).map(tool => (tool.amount || 1) + ' × ' + itemName(tool.item))].filter(Boolean).join(' · '),
-                    r.price?.price ? cash(r.price.price) : '—',
+                    r.price?.price ? cash(r.price.price) + (r.out.amount > 1 ? ' × ' + r.out.amount + ' = ' + cash(r.price.price * r.out.amount) : '') : '—',
                 ]),
             ],
         };
@@ -532,14 +725,23 @@ function showSearch(content, query) {
     for (const r of data.recipes) add('recipes', { id: 'recipes', pin: r.id, label: itemName(r.out.item), detail: r.id }, r.id, r.out.item,
         ...r.inputs.flatMap(input => input.any || [input.item]).flatMap(id => [id, itemName(id)]));
     content.append(el('h1', t('searchResults')));
-    content.append(button(t('back'), () => { $('search').value = ''; render(); }));
-    if (!groups.size) { content.append(el('p', t('noResults'))); return; }
+    content.append(button(t('back'), backFromPage));
+    if (!groups.size) {
+        content.append(el('p', t('noResults')));
+        const correction = data.editorial.corrections[target];
+        if (correction) content.append(link('search', t('didYouMean') + ': ' + correction, correction));
+        return;
+    }
     const sorted = [...groups].map(([group, hits]) => [group, hits.sort((a, b) => b.score - a.score)])
         .sort((a, b) => b[1][0].score - a[1][0].score);
+    const results = el('div', undefined, 'search-results');
     for (const [group, hits] of sorted) {
-        content.append(el('h2', title(group)));
-        filterList(content, hits, cards);
+        const section = el('section');
+        section.append(el('h2', title(group)));
+        filterList(section, hits, cards);
+        results.append(section);
     }
+    content.append(results);
 }
 
 function field(label, options) {
@@ -554,10 +756,10 @@ function field(label, options) {
     return { wrap, control };
 }
 
-async function copyCoords(value, parent) {
+async function copyValue(value, parent, success) {
     try {
         await navigator.clipboard.writeText(value);
-        $('status').textContent = t('copied');
+        $('status').textContent = t(success);
     } catch {
         const input = el('input');
         input.value = value;
@@ -566,7 +768,7 @@ async function copyCoords(value, parent) {
         input.select();
         if (document.execCommand('copy')) {
             input.remove();
-            $('status').textContent = t('copied');
+            $('status').textContent = t(success);
         } else {
             input.setAttribute('aria-label', t('copyFallback'));
         }
@@ -581,6 +783,11 @@ function svgElement(tag, attrs = {}) {
 
 function showMap(content, pinId) {
     content.append(el('p', t('mapHelp'), 'summary'));
+    const markerStatus = el('p', undefined, 'summary');
+    if (nui) {
+        markerStatus.setAttribute('role', 'status');
+        content.append(button(t('clearWaypoint'), () => changeWaypoint(null, markerStatus)), markerStatus);
+    }
     const selectedPin = data.locations.find(pin => pin.id === pinId);
     const category = field(t('category'), Object.entries(data.categories).map(([key, value]) => [key, tr(value)]));
     const region = field(t('region'), Object.entries(data.regions).map(([key, value]) => [key, tr(value)]));
@@ -672,9 +879,10 @@ function showMap(content, pinId) {
             const coordinates = [pin.x, pin.y, pin.z].map(n => n.toFixed(2)).join(', ');
             const actions = el('div', undefined, 'buttons');
             actions.append(button(t('marker'), () => select(pin, true)), link(pin.chapter, t('goChapter')));
+            if (nui) actions.append(button(t('waypoint'), () => changeWaypoint(pin.id, markerStatus)));
             const details = el('details');
             details.append(el('summary', t('coordinates')), el('code', coordinates, 'coords'),
-                button(t('copy'), () => copyCoords(coordinates, details)));
+                button(t('copy'), () => copyValue(coordinates, details, 'copied')));
             row.append(el('h3', tr(pin.label)), el('div', tr(data.regions[pin.region]) + ' · ' + tr(data.categories[pin.category]), 'secondary'),
                 actions, details);
             list.append(row);
@@ -755,12 +963,30 @@ function localize() {
     $('close').textContent = t('close');
     $('sheriff').textContent = t('sheriff');
     $('language-label').textContent = t('language');
+    $('saved').textContent = t('bookmarks');
+    const size = $('text-size');
+    size.setAttribute('aria-label', t('textSize'));
+    size.replaceChildren(...['standard', 'large', 'extra'].map(key => {
+        const option = el('option', t(key));
+        option.value = key;
+        return option;
+    }));
+    size.value = document.documentElement.dataset.text || 'standard';
 }
 
-function post(action) {
+function post(action, data = {}) {
     return fetch('https://' + GetParentResourceName() + '/' + action, {
-        method: 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: '{}',
+        method: 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify(data),
     }).then(response => response.json());
+}
+
+async function changeWaypoint(id, status) {
+    const response = await post('waypoint', id ? { id } : { clear: true }).catch(() => null);
+    status.textContent = t(response?.ok ? id ? 'waypointSet' : 'waypointCleared' : 'waypointFailed');
+}
+
+function setTextSize(value) {
+    document.documentElement.dataset.text = ['large', 'extra'].includes(value) ? value : 'standard';
 }
 
 let heartbeat, nuiSession = 0;
@@ -810,7 +1036,22 @@ document.body.classList.toggle('nui', nui);
 $('close').hidden = !nui;
 $('close').addEventListener('click', closeBook);
 $('sheriff').addEventListener('click', openSheriff);
-$('search').addEventListener('input', render);
+setTextSize(stored('text-size', 'standard'));
+$('text-size').addEventListener('change', event => {
+    setTextSize(event.target.value);
+    remember('text-size', event.target.value);
+});
+$('search').addEventListener('input', event => {
+    const query = event.target.value.trim();
+    const searching = readHash()[0] === 'search';
+    if (query && searching) {
+        history.replaceState({ ...history.state, scroll: 0 }, '', hash('search', query));
+        render();
+    } else if (query) {
+        go(hash('search', query));
+        event.target.focus();
+    } else if (searching) backFromPage();
+});
 $('toc-toggle').addEventListener('click', () => {
     const visible = $('sidebar').classList.toggle('visible');
     $('toc-toggle').setAttribute('aria-expanded', String(visible));
@@ -832,8 +1073,10 @@ document.addEventListener('click', event => {
     const [id, pin] = a.hash.slice(1).split('/').map(decodeURIComponent);
     route(id, pin);
 });
-window.addEventListener('hashchange', render);
-window.addEventListener('popstate', () => { $('search').value = ''; render(); });
+window.addEventListener('popstate', () => {
+    $('search').value = readHash()[0] === 'search' ? readHash()[1] || '' : '';
+    render(true);
+});
 document.addEventListener('keydown', event => {
     if (nui && !book.hidden && event.key === 'Escape') {
         event.preventDefault();
@@ -846,7 +1089,7 @@ if (nui) {
         if (event.data?.action === 'role') { officerAccess(!book.hidden && event.data.officer === true); return; }
         if (event.data?.action !== 'open') return;
         lang = event.data.language?.toLowerCase().startsWith('en') ? 'en' : 'bg';
-        $('search').value = '';
+        $('search').value = readHash()[0] === 'search' ? readHash()[1] || '' : '';
         localize();
         render();
         document.body.classList.add('active');

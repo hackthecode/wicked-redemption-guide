@@ -17,9 +17,14 @@
 <body>
 <div id="book" class="book" hidden>
     <header class="masthead">
-        <div class="brand"><strong>Wicked Redemption</strong><span id="subtitle"></span></div>
+        <a class="brand" href="#home">
+            <img src="assets/wr-baner.jpg" width="2928" height="352" alt="Wicked Redemption">
+            <span id="subtitle"></span>
+        </a>
         <div class="controls">
             <button id="toc-toggle" type="button" aria-controls="sidebar" aria-expanded="false"></button>
+            <a id="saved" class="control-link" href="#bookmarks"></a>
+            <select id="text-size"></select>
             <label class="sr-only" id="language-label" for="language">Language</label>
             <select id="language" aria-labelledby="language-label"><option value="bg">БГ</option><option value="en">EN</option></select>
             <button id="sheriff" type="button" hidden></button>
