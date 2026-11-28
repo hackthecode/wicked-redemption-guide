@@ -5,7 +5,8 @@ const nui = typeof GetParentResourceName === 'function';
 const $ = id => document.getElementById(id);
 const book = $('book');
 const page = $('page');
-const indexPages = ['map', 'cities', 'command-index', 'items', 'recipes', 'prices', 'job-index', 'bookmarks', 'activity',
+const worldTreeId = 'world-tree';
+const indexPages = [...(data.worldTree ? [worldTreeId] : []), 'map', 'cities', 'command-index', 'items', 'recipes', 'prices', 'job-index', 'bookmarks', 'activity',
     ...(data.resources.length ? ['resources'] : [])];
 const itemById = new Map(data.items.map(item => [item.id, item]));
 const itemName = id => tr(itemById.get(id)?.label) || id;
@@ -17,7 +18,7 @@ const nav = data.nav || { start: [], parts: [{ id: 'part_all', title: { bg: 'С�
 const entries = new Map(data.sections.flatMap(section => section.entries.map(topic => [topic.id, topic])));
 const sections = new Map();
 const topics = new Map();
-const order = [];
+const order = data.worldTree ? [worldTreeId] : [];
 for (const part of nav.parts) {
     for (const section of part.sections) {
         sections.set(section.id, { ...section, part });
@@ -33,6 +34,7 @@ const aliases = { 'command-index': 'commands' };
 for (const s of data.sections) if (!sections.has(s.id) && topics.has(s.entries[0]?.id)) aliases[s.id] = topics.get(s.entries[0].id).section.id;
 const messages = {
     bg: {
+        'world-tree': 'Структура и връзки',
         bookmarks: 'Отметки', bookmark: 'Добави отметка', unbookmark: 'Премахни отметката',
         continueReading: 'Продължи от последната страница', noBookmarks: 'Запази полезна страница с „Добави отметка“.',
         textSize: 'Размер на текста', standard: 'Стандартен текст', large: 'Едър текст', extra: 'Много едър текст',
@@ -73,6 +75,7 @@ const messages = {
         'job-indexShort': 'Рангове и заплати на службите.', resourcesShort: 'Какво е включено на сървъра.',
     },
     en: {
+        'world-tree': 'World structure and connections',
         bookmarks: 'Bookmarks', bookmark: 'Add bookmark', unbookmark: 'Remove bookmark',
         continueReading: 'Continue from the last page', noBookmarks: 'Use Add bookmark to save a useful page.',
         textSize: 'Text size', standard: 'Standard text', large: 'Large text', extra: 'Extra-large text',
@@ -201,6 +204,8 @@ function savedLink(value) {
         recipes: () => itemById.has(data.recipes.find(recipe => recipe.id === pin)?.out.item) ?
             itemName(data.recipes.find(recipe => recipe.id === pin).out.item) : '',
         activity: () => tr(data.editorial.activities[pin]?.title),
+        [worldTreeId]: () => tr(data.worldTree?.nodes[pin]?.title || data.worldTree?.branches.find(row => row.id === pin)?.title)
+            || (data.worldTree?.nodes[pin] && title(data.worldTree.nodes[pin].chapter)),
     }[id]?.();
     return link(id, label || title(id), pin);
 }
@@ -239,6 +244,12 @@ function navigation(current) {
     const home = link('home', t('home'));
     if (current === 'home') home.setAttribute('aria-current', 'page');
     toc.append(home);
+    if (data.worldTree) {
+        const tree = link(worldTreeId, t(worldTreeId));
+        tree.className = 'toc-tree';
+        if (current === worldTreeId) tree.setAttribute('aria-current', 'page');
+        toc.append(tree);
+    }
     const open = sectionOf(current)?.id;
     for (const part of nav.parts) {
         const group = el('div', undefined, 'toc-part');
@@ -405,6 +416,8 @@ function render(restoreScroll = false) {
             cards(block, topic.related.slice(0, 4).map(key => ({ id: key, detail: topics.has(key) ? title(topics.get(key).section.id) : '' })));
             content.append(block);
         }
+    } else if (id === worldTreeId) {
+        window.WikiWorldTree?.(content, pin, { data, el, link, button, tr, title, itemName, excerpt, lang, crumbs, svgElement, route });
     } else if (id === 'map') {
         showMap(content, pin);
     } else if (id === 'cities') {
@@ -423,17 +436,18 @@ function render(restoreScroll = false) {
     pager.append(back);
     // reading order follows navigation.json; home and section pages lead into their first chapter
     const steps = el('div', undefined, 'buttons');
-    const step = (key, label, cls) => {
+    const step = (key, label, cls, caption = title(key)) => {
         if (!key) return;
-        const a = link(key, title(key));
+        const a = link(key, caption);
         a.className = 'step ' + cls;
         a.prepend(el('small', label));
         steps.append(a);
     };
     const i = order.indexOf(id);
     if (i >= 0) {
-        step(order[i - 1], t('previous'), 'prev');
-        step(order[i + 1], t('next'), 'next');
+        step(order[i - 1] || (id === worldTreeId ? 'home' : null), t('previous'), 'prev');
+        step(order[i + 1], t('next'), 'next',
+            id === worldTreeId ? tr(sectionOf(order[i + 1])?.part.title) || title(order[i + 1]) : undefined);
     } else if (id === 'home') step(order[0], t('next'), 'next');
     else if (sections.has(id)) step(sections.get(id).topics[0], t('next'), 'next');
     pager.append(steps);
@@ -727,7 +741,15 @@ function showSearch(content, query) {
     for (const cmd of data.commands) add('commands', { id: cmd.chapter, label: '/' + cmd.id, detail: title(cmd.chapter) }, cmd.id, title(cmd.chapter));
     for (const row of topics.values()) add('contents', { id: row.id, detail: tr(row.section.title) }, row.id, tr(row.text),
         ...(row.practical || []).flatMap(block => [tr(block.title), tr(block.text)]));
-    for (const id of indexPages) add('contents', { id }, id);
+    for (const id of indexPages) if (id !== worldTreeId) add('contents', { id }, id);
+    if (data.worldTree) {
+        add('contents', { id: worldTreeId, label: t(worldTreeId) }, worldTreeId, 'дърво на света връзки схема world dependency gameplay tree');
+        for (const branch of data.worldTree.branches)
+            add(worldTreeId, { id: worldTreeId, pin: branch.id, label: tr(branch.title) }, branch.id);
+        for (const node of Object.values(data.worldTree.nodes))
+            add(worldTreeId, { id: worldTreeId, pin: node.id, label: tr(node.title) || title(node.chapter), detail: t(worldTreeId) },
+                node.id, node.branch, ...node.items.map(itemName));
+    }
     for (const pin of data.locations) add('locations', { id: 'map', pin: pin.id, label: tr(pin.label), detail: tr(data.categories[pin.category]) },
         pin.id, tr(data.regions[pin.region]), tr(data.categories[pin.category]), tr(data.cities[pin.town]));
     for (const [pin, label] of Object.entries(data.cities)) add('cities', { id: 'cities', pin, label: tr(label) }, pin);
