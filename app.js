@@ -585,6 +585,17 @@ function showCities(content, id) {
         content.append(list);
     }
     content.append(el('h2', t('cityTrade')));
+    const foreman = pins.find(pin => pin.category === 'foreman');
+    if (foreman) {
+        const label = tr({
+            bg: 'Поръчки за храна с 25% надбавка при надзирателя.',
+            en: 'Food orders at the foreman pay a 25% bonus.',
+        });
+        const note = el('p', label + ' ');
+        note.append(link('map', tr(foreman.label), foreman.id), document.createTextNode(' · '),
+            link('work_sellfood', title('work_sellfood')));
+        content.append(note);
+    }
     for (const [mode, label, itemIds] of [
         ['sale', 'buyHere', ['pickaxe', 'axe', 'weapon_fishingrod', 'canteen']],
         ['buyback', 'sellHere', ['raw_meat', 'cooked_meat', 'bread_sour']],
