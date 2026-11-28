@@ -89,7 +89,7 @@ td, th { border-bottom: 1px solid #6d5237; padding: .45rem .7rem; text-align: le
 th { color: var(--brass); }
 .filters { margin: .8rem 0; }
 .filters label { display: grid; font-size: .9rem; min-width: 120px; }
-.map-layout { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(240px, 1fr); gap: .75rem; }
+.map-layout { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(240px, 1fr); gap: .75rem; }
 .map-shell { position: relative; align-self: start; border: 1px solid var(--edge); border-radius: 5px; overflow: hidden; background: #201a15; }
 .map-shell svg { display: block; width: 100%; height: auto; aspect-ratio: 750 / 540; touch-action: none; cursor: grab; }
 .map-shell svg:active { cursor: grabbing; }

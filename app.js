@@ -472,31 +472,33 @@ function showMap(content, pinId) {
     const reset = () => { view = { x: midX - worldWidth / 2, y: midY - worldHeight / 2, w: worldWidth, h: worldHeight }; };
     reset();
 
+    // the picture is created once and re-attached on every paint, so panning does not reload it
+    const area = data.mapImageBounds || bounds;
+    const picture = data.mapImageUrl && /^(?:\.\/)?[\w/-]+\.(?:png|webp|jpe?g)$/i.test(data.mapImageUrl)
+        ? svgElement('image', { href: data.mapImageUrl, x: area.minX, y: -area.maxY, width: area.maxX - area.minX, height: area.maxY - area.minY, preserveAspectRatio: 'none' })
+        : null;
+    const grid = picture ? { stroke: '#3a2a1a', opacity: .22, text: '#3a2a1a', textOpacity: .55 } : { stroke: '#6e5437', opacity: 1, text: '#c1a477', textOpacity: 1 };
+
     function paint() {
         svg.setAttribute('viewBox', [view.x, view.y, view.w, view.h].join(' '));
         svg.replaceChildren();
-        if (data.mapImageUrl && /^(?:\.\/)?[\w/-]+\.(?:png|webp|jpe?g)$/i.test(data.mapImageUrl)) {
-            svg.append(svgElement('image', {
-                href: data.mapImageUrl, x: bounds.minX, y: -bounds.maxY, width: baseWidth, height: baseHeight,
-                preserveAspectRatio: 'none',
-            }));
-        }
+        if (picture) svg.append(picture);
         const step = view.w > 7000 ? 1000 : view.w > 2400 ? 500 : 100;
+        const line = d => svgElement('path', { d, stroke: grid.stroke, 'stroke-opacity': grid.opacity, 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' });
+        const label = (x, y, value) => {
+            const node = svgElement('text', { x, y, fill: grid.text, 'fill-opacity': grid.textOpacity, 'font-size': view.w / 58 });
+            node.textContent = value;
+            return node;
+        };
         for (let x = Math.ceil(view.x / step) * step; x < view.x + view.w; x += step) {
-            svg.append(svgElement('path', { d: 'M' + x + ' ' + view.y + 'v' + view.h, stroke: '#6e5437', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' }));
-            const label = svgElement('text', { x: x + view.w / 220, y: view.y + view.h / 18, fill: '#c1a477', 'font-size': view.w / 58 });
-            label.textContent = x;
-            svg.append(label);
+            svg.append(line('M' + x + ' ' + view.y + 'v' + view.h), label(x + view.w / 220, view.y + view.h / 18, x));
         }
         for (let y = Math.ceil(view.y / step) * step; y < view.y + view.h; y += step) {
-            svg.append(svgElement('path', { d: 'M' + view.x + ' ' + y + 'h' + view.w, stroke: '#6e5437', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' }));
-            const label = svgElement('text', { x: view.x + view.w / 150, y: y - view.h / 120, fill: '#c1a477', 'font-size': view.w / 58 });
-            label.textContent = -y;
-            svg.append(label);
+            svg.append(line('M' + view.x + ' ' + y + 'h' + view.w), label(view.x + view.w / 150, y - view.h / 120, -y));
         }
         for (const pin of pins) {
             const on = pin.id === selected;
-            const dot = svgElement('circle', { cx: pin.x, cy: -pin.y, r: view.w / (on ? 72 : 105), fill: on ? '#fff0ac' : '#e7a060', stroke: '#201610', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'data-pin': pin.id });
+            const dot = svgElement('circle', { cx: pin.x, cy: -pin.y, r: view.w / (on ? 72 : 105), fill: on ? '#ffe27a' : '#b8321f', stroke: on ? '#1a0f0a' : '#fff4dc', 'stroke-width': on ? 2.5 : 1.5, 'vector-effect': 'non-scaling-stroke', 'data-pin': pin.id });
             const tooltip = svgElement('title');
             tooltip.textContent = tr(pin.label);
             dot.append(tooltip);
