@@ -16,6 +16,7 @@
             branchSummary: 'Избери дейност, за да видиш подробности и свързани глави.',
             activity: 'Дейност', item: 'Предмети', location: 'Локации', job: 'Професии и рангове', recipe: 'Рецепти',
             branch: 'Клон', lawType: 'Професия / закон', choose: 'Покажи в дървото', parent: 'Към дейността', level: 'Ниво / ранг',
+            book: 'Към книгата', close: 'Затвори', actions: 'Управление на дървото', selectedDetails: 'Подробности ↓',
         },
         en: {
             root: 'Wicked Redemption · The living world',
@@ -29,11 +30,12 @@
             branchSummary: 'Select an activity to see its details and related chapters.',
             activity: 'Activity', item: 'Items', location: 'Locations', job: 'Jobs and ranks', recipe: 'Recipes',
             branch: 'Branch', lawType: 'Profession / law', choose: 'Show in tree', parent: 'Back to activity', level: 'Level / rank',
+            book: 'Back to the guide', close: 'Close', actions: 'Tree controls', selectedDetails: 'Details ↓',
         },
     };
 
     window.WikiWorldTree = function showWorldTree(content, pin, ctx) {
-        const { data, el, link, button, tr, title, itemName, excerpt, lang, crumbs, svgElement, route } = ctx;
+        const { data, el, link, button, tr, title, itemName, excerpt, lang, crumbs, svgElement, route, nui, closeBook } = ctx;
         const T = labels[lang];
         const graph = data.worldTree;
         const branches = new Map(graph.branches.map(branch => [branch.id, branch]));
@@ -54,17 +56,20 @@
         if (state.selected !== 'root' && !branchOf(state.selected)) state.selected = 'root';
 
         const baseCrumbs = [...crumbs.childNodes];
-        const filters = el('div', undefined, 'buttons tree-filters');
-        filters.setAttribute('role', 'group');
-        filters.setAttribute('aria-label', T.filter);
-        const filterButtons = new Map();
         const tools = el('div', undefined, 'buttons tree-tools');
-        const legend = el('ul', undefined, 'tree-legend');
-        for (const [kind, key] of [['activity', 'activity'], ['item', 'item'], ['location', 'location'], ['job', 'lawType'], ['recipe', 'recipe']]) {
-            const li = el('li', kinds[kind] + ' ' + T[key]);
-            li.dataset.kind = kind;
-            legend.append(li);
+        tools.setAttribute('role', 'group');
+        tools.setAttribute('aria-label', T.actions);
+        const filter = el('select');
+        filter.setAttribute('aria-label', T.filter);
+        for (const key of ['all', 'new', 'craft', 'law', 'crime']) {
+            const option = el('option', T[key]);
+            option.value = key;
+            filter.append(option);
         }
+        filter.value = state.filter;
+        const back = link('home', T.book);
+        back.className = 'control-link';
+        tools.append(back, filter);
         const layout = el('div', undefined, 'tree-layout');
         const shell = el('div', undefined, 'tree-shell');
         const svg = svgElement('svg', { role: 'group', 'aria-label': T.graph, tabindex: 0 });
@@ -74,15 +79,22 @@
         shell.append(svg);
         const info = el('aside', undefined, 'tree-info');
         info.setAttribute('aria-label', T.preview);
+        const reveal = button(T.selectedDetails, () => info.scrollIntoView({ block: 'start' }));
+        reveal.className = 'tree-reveal';
+        shell.append(reveal);
         layout.append(shell, info);
-        content.append(el('p', T.intro, 'summary'), filters, tools, legend, layout);
+        const hint = el('p', T.intro, 'sr-only');
+        hint.id = 'tree-hint';
+        svg.setAttribute('aria-describedby', hint.id);
+        content.append(tools, hint, layout);
 
-        const stepY = 47, rowHeight = 36;
-        const rowWidth = [388, 370, 351, 327];
-        const offsetX = [20, 44, 69, 96];
+        const rowHeight = 52;
+        const rowWidth = [278, 185, 166, 152];
+        const levels = [48, 189, 324, 469];
+        const gap = 32;
         const rows = new Map();
         let links = [], relatedRows = [], previousClick, hovered, drag, ignoreClick = false;
-        let totalHeight = 0;
+        let bounds;
 
         function details(node) {
             const list = [];
@@ -118,6 +130,7 @@
             const id = state.selected;
             const branch = branchOf(id);
             const node = graph.nodes[id];
+            reveal.hidden = !node;
             crumbs.replaceChildren(...baseCrumbs);
             if (branch && node) crumbs.append(el('span', '›'), link('world-tree', label(branch), branch));
             if (branch) crumbs.append(el('span', '›'), el('span', label(id)));
@@ -128,18 +141,10 @@
                 return;
             }
             const heading = el('h2', label(id));
+            info.hidden = id === 'root';
             info.replaceChildren(heading);
             if (!node) {
-                info.append(el('p', id === 'root' ? T.rootSummary : T.branchSummary, 'summary'));
-                if (branch) {
-                    const list = el('ul');
-                    for (const key of branches.get(branch).nodes) {
-                        const li = el('li');
-                        li.append(button(label(key), () => select(key, true)));
-                        list.append(li);
-                    }
-                    info.append(list);
-                }
+                if (branch) info.append(el('p', T.branchSummary, 'summary'));
                 return;
             }
             const summary = tr(node.summary) || excerpt(tr(chapters.get(node.chapter)?.text || ''), 230);
@@ -206,9 +211,9 @@
         }
 
         function addRow(id, text, kind, depth, parent, ref = null) {
-            const y = rows.size * stepY + 16;
-            const row = { id, text, kind, parent, ref, x: offsetX[depth], y, w: rowWidth[depth] };
+            const row = { id, text, kind, parent, ref, y: levels[depth], w: rowWidth[depth], children: [] };
             rows.set(id, row);
+            if (parent) rows.get(parent).children.push(row);
             return row;
         }
 
@@ -218,11 +223,11 @@
             addRow('root', T.root, 'root', 0);
             for (const branch of graph.branches) {
                 addRow(branch.id, label(branch.id), 'branch', 1, 'root');
-                if (!state.expanded.has(branch.id)) continue;
-                for (const id of branch.nodes) {
+                const expanded = state.expanded.has(branch.id);
+                for (const id of expanded ? branch.nodes : [branch.spotlight || branch.nodes[0]]) {
                     const node = graph.nodes[id];
                     addRow(id, label(id), activityKind(node), 2, branch.id);
-                    if (!state.expanded.has(id)) continue;
+                    if (!expanded || !state.expanded.has(id)) continue;
                     for (const ref of details(node)) addRow(id + ':' + ref.kind + ':' + ref.key, ref.name, ref.kind, 3, id, ref);
                     for (const key of node.related) {
                         const child = id + ':related:' + key;
@@ -231,18 +236,39 @@
                     }
                 }
             }
-            totalHeight = rows.size * stepY + 20;
+            // Each subtree owns its horizontal span. Parents sit between their outer children.
+            let cursor = 0;
+            function place(row) {
+                if (row.children.length) {
+                    row.children.forEach(place);
+                    row.cx = (row.children[0].cx + row.children.at(-1).cx) / 2;
+                } else {
+                    row.cx = cursor + (row.w + gap) / 2;
+                    cursor += row.w + gap;
+                }
+            }
+            place(rows.get('root'));
+            const origin = rows.get('root').cx;
+            bounds = { left: Infinity, right: -Infinity, bottom: 0 };
+            for (const row of rows.values()) {
+                row.cx -= origin;
+                row.x = row.cx - row.w / 2;
+                bounds.left = Math.min(bounds.left, row.x);
+                bounds.right = Math.max(bounds.right, row.x + row.w);
+                bounds.bottom = Math.max(bounds.bottom, row.y + rowHeight);
+            }
         }
 
         function wire(from, to, cross = false) {
             const a = rows.get(from), b = rows.get(to);
             if (!a || !b) return;
-            const y1 = a.y + rowHeight / 2, y2 = b.y + rowHeight / 2;
-            const bend = b.x - 11;
-            const right = Math.max(a.x + a.w, b.x + b.w) + 29;
-            const d = cross ? `M ${a.x + a.w} ${y1} C ${right} ${y1} ${right} ${y2} ${b.x + b.w} ${y2}` :
-                `M ${a.x + 11} ${a.y + rowHeight} H ${bend} V ${y2} H ${b.x}`;
+            const endY = cross ? b.y + rowHeight : b.y;
+            const startY = a.y + rowHeight;
+            const bend = cross ? Math.max(startY, endY) + 42 : (startY + endY) / 2;
+            const d = `M ${a.cx} ${startY} C ${a.cx} ${bend} ${b.cx} ${bend} ${b.cx} ${endY}`;
             const path = svgElement('path', { d, class: cross ? 'tree-wire cross' : 'tree-wire' });
+            const branch = branchOf(b.id) || branchOf(b.parent);
+            if (branch === 'law' || branch === 'crime') path.classList.add('tree-warm');
             wires.append(path);
             links.push({ from, to, path });
         }
@@ -253,9 +279,35 @@
             return !!node && (node.items.length + node.locations.length + node.jobs.length + node.recipes.length + node.related.length > 0);
         }
 
-        function clippedLabel(value, max) {
-            const letters = Array.from(value);
-            return letters.length <= max ? value : letters.slice(0, max - 1).join('') + '…';
+        function fitLabel(text, row, maxWidth) {
+            const source = row.kind === 'root' ? row.text.split(' · ') : null;
+            const words = source || row.text.split(/\s+/);
+            const limit = row.kind === 'branch' ? 3 : 2;
+            const lines = [];
+            let span;
+            for (let i = 0; i < words.length; i++) {
+                if (!span || source) {
+                    span = svgElement('tspan', { x: 30 });
+                    lines.push(span);
+                    text.append(span);
+                }
+                const previous = span.textContent;
+                span.textContent = previous ? previous + ' ' + words[i] : words[i];
+                if (!source && previous && span.getComputedTextLength() > maxWidth && lines.length < limit) {
+                    span.textContent = previous;
+                    span = null;
+                    i--;
+                } else if (lines.length === limit) {
+                    if (!source && i < words.length - 1) span.textContent += ' ' + words.slice(i + 1).join(' ');
+                    break;
+                }
+            }
+            const leading = lines.length === 3 ? 14 : 17;
+            for (const [i, line] of lines.entries()) {
+                line.setAttribute('y', 31 + (i - (lines.length - 1) / 2) * leading);
+                while (line.getComputedTextLength() > maxWidth && line.textContent.length > 2)
+                    line.textContent = line.textContent.replace(/…$/, '').slice(0, -1) + '…';
+            }
         }
 
         function drawRow(row) {
@@ -264,17 +316,20 @@
                 role: 'button', tabindex: '0', 'aria-label': row.text,
             });
             row.element = group;
+            const branch = branchOf(row.id) || branchOf(row.parent);
+            if (branch === 'law' || branch === 'crime') group.classList.add('tree-warm');
             const tip = svgElement('title');
             tip.textContent = row.text;
-            const icon = svgElement('text', { x: 12, y: 23, class: 'tree-icon', 'aria-hidden': 'true' });
+            const icon = svgElement('text', { x: 11, y: 31, class: 'tree-icon', 'aria-hidden': 'true' });
             icon.textContent = kinds[row.kind];
-            const text = svgElement('text', { x: 34, y: 23, class: 'tree-label', 'aria-hidden': 'true' });
-            text.textContent = clippedLabel(row.text, Math.floor((row.w - 76) / 7.4));
+            const text = svgElement('text', { class: 'tree-label', 'aria-hidden': 'true' });
+            const expandedControl = hasChildren(row);
+            const maxWidth = row.w - (expandedControl ? 61 : 42);
             group.append(tip, svgElement('rect', { width: row.w, height: rowHeight, rx: 5 }), icon, text);
-            if (hasChildren(row)) {
+            if (expandedControl) {
                 const expanded = state.expanded.has(row.id);
                 group.setAttribute('aria-expanded', String(expanded));
-                const toggle = svgElement('g', { class: 'tree-toggle', 'data-toggle': row.id, transform: `translate(${row.w - 32} 4)` });
+                const toggle = svgElement('g', { class: 'tree-toggle', 'data-toggle': row.id, transform: `translate(${row.w - 32} 12)` });
                 const mark = svgElement('text', { x: 13, y: 20, 'text-anchor': 'middle' });
                 mark.textContent = expanded ? '−' : '+';
                 const description = svgElement('title');
@@ -283,10 +338,7 @@
                 group.append(toggle);
             }
             markers.append(group);
-            // Crop only the graph label. The preview and accessible name keep the full title.
-            while (text.getComputedTextLength() > row.w - 75 && text.textContent.length > 2) {
-                text.textContent = text.textContent.replace(/…$/, '').slice(0, -1) + '…';
-            }
+            fitLabel(text, row, maxWidth);
         }
 
         function illuminate() {
@@ -305,7 +357,7 @@
                 if (!row.element) continue;
                 const selected = row.id === (state.detail || state.selected);
                 row.element.classList.toggle('tree-selected', selected);
-                row.element.classList.toggle('tree-dimmed', !selected && (!matchesRole(row) || (hovered && !relevant.has(row.id))));
+                row.element.classList.toggle('tree-dimmed', !selected && (!matchesRole(row) || (!!hovered && !relevant.has(row.id))));
             }
             for (const edge of links) {
                 const active = edge.from === id || edge.to === id ||
@@ -331,7 +383,6 @@
                 }
             }
             for (const row of rows.values()) drawRow(row);
-            for (const [key, control] of filterButtons) control.setAttribute('aria-pressed', String(state.filter === key));
             illuminate();
         }
 
@@ -342,19 +393,25 @@
         }
 
         function updateView() {
-            if (!state.view) state.view = { x: -8, y: 0, w: 495 };
+            if (!state.view) {
+                const width = rect().width || window.innerWidth;
+                const w = Math.min(bounds.right - bounds.left + 64, width <= 640 ? 530 : Math.max(770, width * 1.55));
+                state.view = { x: -w / 2, y: 0, w };
+            }
             const v = state.view;
             const h = height(v.w);
-            v.x = Math.max(-v.w + 45, Math.min(442, v.x));
-            v.y = Math.max(-h + 40, Math.min(totalHeight - 40, v.y));
+            v.x = Math.max(bounds.left - v.w + 85, Math.min(bounds.right - 85, v.x));
+            v.y = Math.max(-h + 110, Math.min(bounds.bottom - 85, v.y));
             svg.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${h}`);
         }
 
         function center(id) {
             const row = rows.get(id);
             if (!row) return;
-            state.view.y = Math.max(0, row.y - height(state.view.w) / 3);
-            state.view.x = -8;
+            const v = state.view;
+            if (row.id !== 'root') v.w = Math.min(v.w, Math.max(540, (rect().width || window.innerWidth) * 1.15));
+            v.y = Math.max(0, row.y - height(v.w) / 3);
+            v.x = row.cx - v.w / 2;
             updateView();
         }
 
@@ -365,6 +422,7 @@
         }
 
         function select(id, move = false) {
+            const prior = rows.get(id);
             state.selected = id;
             state.detail = null;
             hovered = null;
@@ -377,11 +435,15 @@
             rememberSelection(id);
             draw();
             if (move) center(id);
-            else updateView();
+            else {
+                if (prior && state.view) state.view.x += rows.get(id).cx - prior.cx;
+                updateView();
+            }
             infoPanel();
         }
 
         function toggle(id) {
+            const prior = rows.get(id).cx;
             if (state.expanded.has(id)) state.expanded.delete(id);
             else state.expanded.add(id);
             hovered = null;
@@ -390,6 +452,7 @@
                 state.detail = null;
                 infoPanel();
             }
+            state.view.x += rows.get(id).cx - prior;
             updateView();
             rows.get(id)?.element.focus({ preventScroll: true });
         }
@@ -411,28 +474,27 @@
 
         function zoom(factor, fx = 0.5, fy = 0.5) {
             const v = state.view;
-            const w = Math.max(215, Math.min(960, v.w * factor));
+            const w = Math.max(285, Math.min(Math.max(1800, bounds.right - bounds.left + 100), v.w * factor));
             v.x += (v.w - w) * fx;
             v.y += (height(v.w) - height(w)) * fy;
             v.w = w;
             updateView();
         }
 
-        for (const key of ['all', 'new', 'craft', 'law', 'crime']) {
-            const control = button(T[key], () => {
+        filter.addEventListener('change', () => {
+                const key = filter.value;
                 state.filter = key;
                 if (key !== 'all') {
                     const preferred = graph.branches.find(branch => branch.roles.includes(key)) || graph.branches.find(branchMatches);
                     if (preferred) select(preferred.id, true);
                 } else draw();
-            });
-            filterButtons.set(key, control);
-            filters.append(control);
-        }
+        });
         tools.append(button(T.expandAll, () => {
+            const anchor = rows.get(state.detail || state.selected) || rows.get('root');
             for (const branch of graph.branches) state.expanded.add(branch.id);
             for (const id of Object.keys(graph.nodes)) if (hasChildren({ id })) state.expanded.add(id);
             draw();
+            state.view.x += rows.get(anchor.id).cx - anchor.cx;
             updateView();
         }), button(T.collapseAll, () => {
             state.expanded.clear();
@@ -440,7 +502,8 @@
             state.view = null;
             updateView();
         }), button('+', () => zoom(0.8), T.zoomIn), button('−', () => zoom(1.25), T.zoomOut),
-        button(T.fit, () => { state.view = null; updateView(); }));
+        button('⌂', () => { state.view = null; updateView(); }, T.fit));
+        if (nui) tools.append(button(T.close, closeBook));
 
         const rowAt = target => rows.get(target.closest?.('[data-node]')?.dataset.node);
         svg.addEventListener('click', event => {
@@ -471,7 +534,7 @@
             hovered = row?.id;
             if (row) {
                 const v = state.view;
-                if (row.y < v.y || row.y + rowHeight > v.y + height(v.w)) center(row.id);
+                if (row.x < v.x || row.x + row.w > v.x + v.w || row.y < v.y || row.y + rowHeight > v.y + height(v.w)) center(row.id);
             }
             illuminate();
         });

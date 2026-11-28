@@ -305,6 +305,7 @@ function render(restoreScroll = false) {
     const crumbs = $('crumbs');
     const pager = $('pager');
     const search = asked === 'search' ? pin?.trim() : '';
+    book.classList.toggle('tree-reading', id === worldTreeId && !search);
     navigation(id);
     content.replaceChildren();
     crumbs.replaceChildren(link('home', t('home')));
@@ -331,6 +332,8 @@ function render(restoreScroll = false) {
     if (id !== 'home' && id !== 'bookmarks') {
         lastPage = hash(id, pin);
         remember('last-page', lastPage);
+    }
+    if (id !== 'home' && id !== 'bookmarks' && id !== worldTreeId) {
         const actions = el('div', undefined, 'buttons reader-actions');
         const key = lastPage;
         const toggle = button(t(bookmarks.includes(key) ? 'unbookmark' : 'bookmark'), () => {
@@ -417,7 +420,9 @@ function render(restoreScroll = false) {
             content.append(block);
         }
     } else if (id === worldTreeId) {
-        window.WikiWorldTree?.(content, pin, { data, el, link, button, tr, title, itemName, excerpt, lang, crumbs, svgElement, route });
+        window.WikiWorldTree?.(content, pin, {
+            data, el, link, button, tr, title, itemName, excerpt, lang, crumbs, svgElement, route, nui, closeBook,
+        });
     } else if (id === 'map') {
         showMap(content, pin);
     } else if (id === 'cities') {
