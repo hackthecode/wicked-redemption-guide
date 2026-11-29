@@ -49,6 +49,19 @@ const messages = {
         activityShort: 'Първи пари, лекар, продажба на добив и първи кон.',
         firstRoute: 'Първите 30 минути във Валънтайн', coordinates: 'Координати', locations: 'Места', moreDetails: 'Цени, условия и още подробности',
         singleItem: 'Справка за предмета', madeBy: 'Как се получава', usedBy: 'В какво се използва',
+        noBuyer: 'В справката няма потвърден NPC купувач за този предмет.',
+        dynamicPrice: 'Според наличностите и ловните бонуси',
+        huntingSales: 'Къде се продава уловът',
+        huntingBuyers: 'Ловни купувачи',
+        buyerType: 'Вид купувач',
+        storeBuyer: 'Магазин',
+        huntItemSearch: 'Потърси кожа, месо, перо или трофей',
+        huntingInventory: 'При кожаря (трапера) задръж ALT и избери „Продай предмети“. Добави кожи, части от животни или месо от инвентара в кошницата и потвърди продажбата. Крайната цена зависи от наличностите в конкретния магазин и ловните ти бонуси.',
+        huntingCarcass: 'Насочи се към месаря (касапина), задръж ALT и избери неговата опция за взаимодействие. Носи целия труп на рамо или го докарай вързан за коня си. Ако използваш кон, той трябва да е на не повече от 6 м от теб. Качеството на трупа влияе на плащането.',
+        huntingLegendary: 'За легендарни кожи и трофеи говори с легендарния кожар във Валънтайн. Той има собствен изкупен списък.',
+        fromHunt: 'Одиране на животно',
+        fromCarcass: 'Предаване на цяло животно на месар',
+        fromLegendary: 'Одиране на легендарно животно',
         noSources: 'Няма записан магазин или рецепта за получаване. Провери свързаните дейности.',
         catalogDate: 'Каталог към', checkStock: 'Провери наличността в играта.',
         sheriff: 'Наръчник на шерифа', staffDenied: 'Достъпът е за служители на смяна.', loading: 'Зареждане…',
@@ -90,6 +103,19 @@ const messages = {
         activityShort: 'First earnings, a doctor, selling supplies and getting a horse.',
         firstRoute: 'Your first 30 minutes in Valentine', coordinates: 'Coordinates', locations: 'Places', moreDetails: 'Prices, requirements and further details',
         singleItem: 'Item reference', madeBy: 'How to obtain it', usedBy: 'Where it is used',
+        noBuyer: 'This reference has no confirmed NPC buyer for this item.',
+        dynamicPrice: 'Varies with stock and hunting bonuses',
+        huntingSales: 'Where to sell hunting loot',
+        huntingBuyers: 'Hunting buyers',
+        buyerType: 'Buyer type',
+        storeBuyer: 'Store',
+        huntItemSearch: 'Find a pelt, meat, feather or trophy',
+        huntingInventory: 'Hold ALT at a trapper and choose Sell Items. Add pelts, animal parts or meat from your inventory to the basket, then confirm the sale. Actual prices depend on local stock and your hunting bonuses.',
+        huntingCarcass: 'Hold ALT at a butcher and select the butcher interaction. Carry a whole carcass over your shoulder or bring it strapped to your horse. If you use a horse, keep it within 6 m. Carcass quality affects the payout.',
+        huntingLegendary: 'Take legendary pelts and trophies to the legendary trapper in Valentine. This vendor has a separate buyback list.',
+        fromHunt: 'Skin an animal',
+        fromCarcass: 'Deliver a whole carcass to a butcher',
+        fromLegendary: 'Skin a legendary animal',
         noSources: 'No shop or recipe is listed as a source. Check the related activities.',
         catalogDate: 'Catalog as of', checkStock: 'Check availability in game.',
         sheriff: 'Sheriff handbook', staffDenied: 'Only officers on duty have access.', loading: 'Loading…',
@@ -408,6 +434,7 @@ function render(restoreScroll = false) {
             figure.append(img, el('figcaption', t('visualExample') + ' · ' + tr(image.caption), 'summary'));
             content.append(figure);
         }
+        if (id === 'work_hunting') showHuntingSales(content);
         const places = data.locations.filter(pin => pin.chapter === id);
         if (places.length) {
             content.append(el('h2', t('locations')));
@@ -540,12 +567,44 @@ function priceTitle(content) {
 
 function offerPlace(offer) {
     const id = offer.shop?.replace(/[^a-z\d]/gi, '').toLowerCase();
-    const pin = id && data.locations.find(point => point.id === 'grocer-' + id || point.id === 'gunsmith-' + id);
+    const pin = data.locations.find(point => point.id === offer.pin ||
+        id && (point.id === 'grocer-' + id || point.id === 'gunsmith-' + id));
     return pin ? link('map', tr(pin.label), pin.id) : tr(offer.town);
 }
 
 function offerMode(offer) {
     return t(offer.mode) + (offer.mode === 'sale' && offer.limited ? ' · ' + t('checkStock') : '');
+}
+
+function offerPrice(offer) {
+    return cash(offer.price) + (offer.variable ? ' · ' + t('dynamicPrice') : '');
+}
+
+function showHuntingSales(content) {
+    content.append(el('h2', t('huntingSales')));
+    for (const note of ['huntingInventory', 'huntingCarcass', 'huntingLegendary']) {
+        content.append(el('p', t(note), 'text'));
+    }
+    content.append(link('prices', t('huntingBuyers'), ':buyback:hunting'));
+    const itemIds = [...new Set(Object.values(data.huntingDrops).flat())];
+    const buyerItems = new Set(data.prices.filter(offer => offer.mode === 'buyback').map(offer => offer.item));
+    const query = el('input');
+    query.type = 'search';
+    query.placeholder = t('huntItemSearch');
+    query.setAttribute('aria-label', query.placeholder);
+    const output = el('div');
+    content.append(query, output);
+    itemIds.sort((a, b) => itemName(a).localeCompare(itemName(b), lang));
+    const draw = () => {
+        output.replaceChildren();
+        const rows = itemIds.filter(id => matches(query.value, id, itemName(id))).map(id => [
+            link('items', itemName(id), id), buyerItems.has(id) ? link('items', t('sellHere'), id) : t('noBuyer'),
+        ]);
+        if (rows.length) filterList(output, rows, (where, subset) => table(where, [t('item'), t('sellHere')], subset));
+        else output.append(el('p', t('noResults'), 'summary'));
+    };
+    query.addEventListener('input', draw);
+    draw();
 }
 
 function showItem(content, id) {
@@ -557,7 +616,25 @@ function showItem(content, id) {
     const inputs = data.recipes.filter(recipe => recipe.inputs.some(part => (part.any || [part.item]).includes(id)));
     const offers = data.prices.filter(offer => offer.item === id);
     content.append(el('h2', t('madeBy')));
-    if (!offers.some(offer => offer.mode === 'sale') && !outputs.length) content.append(el('p', t('noSources'), 'summary'));
+    const sales = offers.filter(offer => offer.mode === 'sale');
+    const buyback = offers.filter(offer => offer.mode === 'buyback');
+    const huntingSources = [['skinning', 'fromHunt'], ['carcass', 'fromCarcass'], ['legendary', 'fromLegendary']]
+        .filter(([key]) => data.huntingDrops[key].includes(id));
+    if (!sales.length && !outputs.length && !huntingSources.length) content.append(el('p', t('noSources'), 'summary'));
+    for (const [, label] of huntingSources) {
+        const note = el('p');
+        note.append(link('work_hunting', t(label)));
+        content.append(note);
+    }
+    if (sales.length) table(content, [t('name'), t('mode'), t('basePrice')],
+        sales.map(offer => [offerPlace(offer), offerMode(offer), offerPrice(offer)]));
+    content.append(el('h2', t('sellHere')));
+    if (buyback.length) {
+        priceTitle(content);
+        table(content, [t('name'), t('basePrice')], buyback.map(offer => [offerPlace(offer), offerPrice(offer)]));
+    } else {
+        content.append(el('p', t('noBuyer'), 'summary'));
+    }
     for (const [key, recipes] of [['madeBy', outputs], ['usedBy', inputs]]) {
         if (!recipes.length) continue;
         if (key === 'usedBy') content.append(el('h2', t(key)));
@@ -565,11 +642,6 @@ function showItem(content, id) {
             id: 'recipes', pin: recipe.id, label: recipe.out.amount + ' × ' + itemName(recipe.out.item),
             detail: recipe.inputs.map(part => part.amount + ' × ' + (part.any || [part.item]).map(itemName).join(' / ')).join(', '),
         })), cards);
-    }
-    if (offers.length) {
-        content.append(el('h2', t('prices')));
-        priceTitle(content);
-        table(content, [t('town'), t('mode'), t('basePrice')], offers.map(offer => [offerPlace(offer), offerMode(offer), cash(offer.price)]));
     }
     if (practical?.related.length) {
         content.append(el('h2', t('related')));
@@ -624,7 +696,7 @@ function showCities(content, id) {
         content.append(paragraph);
         const rows = data.prices.filter(offer => offer.city === id && offer.mode === mode && itemIds.includes(offer.item));
         if (rows.length) table(content, [t('item'), t('name'), t('basePrice')], rows.map(offer => [
-            link('items', itemName(offer.item), offer.item), offerPlace(offer), cash(offer.price),
+            link('items', itemName(offer.item), offer.item), offerPlace(offer), offerPrice(offer),
         ]));
     }
     if (pins.some(pin => pin.category === 'forge') && data.oreBuyback.length) {
@@ -651,19 +723,24 @@ function showIndex(content, id, initialFilter) {
     const note = messages[lang][id + 'Help'];
     if (note) content.append(el('p', note.replace('{minutes}', data.paycheckMinutes), 'summary'));
     content.append(query, output);
-    let town, mode, sort;
+    let town, mode, sort, buyer;
     if (id === 'prices') {
         priceTitle(content);
         town = field(t('town'), Object.entries(data.cities).map(([key, value]) => [key, tr(value)]));
         mode = field(t('mode'), [['sale', t('wantBuy')], ['buyback', t('wantSell')]]);
         sort = field(t('priceOrder'), [['asc', t('lowFirst')], ['desc', t('highFirst')]]);
-        const [city, kind] = (initialFilter || '').split(':');
+        buyer = field(t('buyerType'), [
+            ['hunting', t('huntingBuyers')], ['trapper', tr(data.categories.trapper)],
+            ['legendary-trapper', tr(data.categories['legendary-trapper'])], ['store', t('storeBuyer')],
+        ]);
+        const [city, kind, vendorType] = (initialFilter || '').split(':');
         if (data.cities[city]) town.control.value = city;
         if (['sale', 'buyback'].includes(kind)) mode.control.value = kind;
         const filters = el('div', undefined, 'filters');
-        filters.append(town.wrap, mode.wrap, sort.wrap);
+        if (vendorType) buyer.control.value = vendorType;
+        filters.append(town.wrap, mode.wrap, buyer.wrap, sort.wrap);
         output.before(filters);
-        for (const filter of [town, mode, sort]) filter.control.addEventListener('change', draw);
+        for (const filter of [town, mode, buyer, sort]) filter.control.addEventListener('change', draw);
     }
     const stationLabel = key => {
         const names = {
@@ -705,9 +782,11 @@ function showIndex(content, id, initialFilter) {
                 [t('item'), t('town'), t('mode'), t('basePrice')],
                 data.prices.filter(r => (!town.control.value || town.control.value === r.city) &&
                     (!mode.control.value || mode.control.value === r.mode) &&
-                    matches(q, r.item, tr(itemById.get(r.item)?.label), tr(r.town), t(r.mode))).sort((a, b) =>
+                    (!buyer.control.value || (buyer.control.value === 'hunting'
+                        ? ['trapper', 'legendary-trapper'].includes(r.buyer) : buyer.control.value === (r.buyer || 'store'))) &&
+                    matches(q, r.item, itemName(r.item), tr(r.town), tr(data.categories[r.buyer]), t(r.mode))).sort((a, b) =>
                     sort.control.value === 'asc' ? a.price - b.price : sort.control.value === 'desc' ? b.price - a.price : 0).map(r =>
-                    [link('items', itemName(r.item), r.item), offerPlace(r), offerMode(r), cash(r.price)]),
+                    [link('items', itemName(r.item), r.item), offerPlace(r), offerMode(r), offerPrice(r)]),
             ],
             recipes: () => [
                 [t('item'), t('ingredient'), t('requirement'), t('offer')],
