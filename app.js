@@ -16,6 +16,7 @@ const nav = data.nav || { start: [], parts: [{ id: 'part_all', title: { bg: 'С�
     ...indexPages.filter(id => id !== 'command-index').map(id => ({ id, page: true })),
 ] }] };
 const entries = new Map(data.sections.flatMap(section => section.entries.map(topic => [topic.id, topic])));
+const parts = new Map(nav.parts.map(part => [part.id, part]));
 const sections = new Map();
 const topics = new Map();
 const order = data.worldTree ? [worldTreeId] : [];
@@ -82,7 +83,7 @@ const messages = {
         resourcesHelp: 'Индекс на ресурсите, които се зареждат от конфигурацията. Библиотеките и картите са описани според ролята им.',
         itemsHelp: 'Каталог на предметите. Наличността и начинът на получаване зависят от магазините, рецептите и механиките.',
         openGuide: 'Отвори книгата', language: 'Език', showMore: 'Покажи още', query: 'Търсене',
-        startHere: 'Започни оттук', chapters: 'глави', inSection: 'Глави в раздела', allCommands: 'Всички команди',
+        startHere: 'Започни оттук', browseParts: 'Раздели на ръководството', partOverview: 'Преглед на разделите', chapters: 'глави', inSection: 'Глави в раздела', allCommands: 'Всички команди',
         mapShort: 'Банки, лекари, магазини, гари и още - с координати.', itemsShort: 'Каталог на предметите с тегло.',
         recipesShort: 'Какво се готви и изработва и от какво.', pricesShort: 'Какво продават и изкупуват магазините.',
         'job-indexShort': 'Рангове и заплати на службите.', resourcesShort: 'Какво е включено на сървъра.',
@@ -136,7 +137,7 @@ const messages = {
         resourcesHelp: 'Index of resources enabled in the server configuration. Libraries and maps are listed with their purpose.',
         itemsHelp: 'Item catalog. Shops, recipes and gameplay determine whether and how players can obtain each item.',
         openGuide: 'Open the book', language: 'Language', showMore: 'Show more', query: 'Search',
-        startHere: 'Start here', chapters: 'chapters', inSection: 'Chapters in this section', allCommands: 'All commands',
+        startHere: 'Start here', browseParts: 'Browse the guide', partOverview: 'Section overview', chapters: 'chapters', inSection: 'Chapters in this section', allCommands: 'All commands',
         mapShort: 'Banks, doctors, shops, stations and more, with coordinates.', itemsShort: 'Item catalog with weights.',
         recipesShort: 'What you can cook and craft, and from what.', pricesShort: 'What the shops sell and buy.',
         'job-indexShort': 'Ranks and pay for every post.', resourcesShort: 'What the server runs.',
@@ -197,7 +198,7 @@ function go(target) {
 }
 
 function title(id) {
-    return topics.has(id) ? tr(topics.get(id).title) : sections.has(id) && !sections.get(id).page ? tr(sections.get(id).title) : t(id);
+    return tr(parts.get(id)?.title || topics.get(id)?.title || sections.get(id)?.title) || t(id);
 }
 
 function stored(key, fallback) {
@@ -221,7 +222,7 @@ function savedLink(value) {
     if (typeof value !== 'string' || !value.startsWith('#')) return null;
     let id, pin;
     try { [id, pin] = value.slice(1).split('/').map(decodeURIComponent); } catch { return null; }
-    if (!topics.has(id) && !sections.has(id) && !indexPages.includes(id)) return null;
+    if (!parts.has(id) && !topics.has(id) && !sections.has(id) && !indexPages.includes(id)) return null;
     if (id === 'bookmarks') return null;
     const label = {
         map: () => tr(data.locations.find(point => point.id === pin)?.label),
@@ -276,19 +277,33 @@ function navigation(current) {
         if (current === worldTreeId) tree.setAttribute('aria-current', 'page');
         toc.append(tree);
     }
-    const open = sectionOf(current)?.id;
+    const activeSection = sectionOf(current);
+    const activePart = parts.get(current) || activeSection?.part;
     for (const part of nav.parts) {
-        const group = el('div', undefined, 'toc-part');
-        group.append(el('h2', tr(part.title)));
+        const group = el('details', undefined, 'toc-part');
+        group.open = part === activePart;
+        const heading = el('summary', tr(part.title));
+        group.append(heading);
+        heading.addEventListener('click', event => {
+            event.preventDefault();
+            const wasOpen = group.open;
+            toc.querySelectorAll('.toc-part[open]').forEach(other => { other.open = false; });
+            group.open = !wasOpen;
+        });
+        const overview = link(part.id, t('partOverview'));
+        overview.className = 'toc-overview';
+        if (part.id === current) overview.setAttribute('aria-current', 'page');
+        group.append(overview);
         for (const section of part.sections) {
             const a = link(section.id, title(section.id));
             a.className = 'toc-section';
             if (section.id === current) a.setAttribute('aria-current', 'page');
-            else if (section.id === open) a.classList.add('open');
+            else if (section.id === activeSection?.id) a.classList.add('open');
             group.append(a);
-            if (section.id === open && !section.page) {
+            if (section.id === activeSection?.id && topics.has(current)) {
                 const sub = el('div', undefined, 'toc-sub');
-                for (const id of section.topics) {
+                const neighbours = section.groups?.find(block => block.topics.includes(current))?.topics || section.topics;
+                for (const id of neighbours) {
                     const ta = link(id, title(id));
                     if (id === current) ta.setAttribute('aria-current', 'page');
                     sub.append(ta);
@@ -299,6 +314,29 @@ function navigation(current) {
         toc.append(group);
     }
     toc.querySelector('.toc-sub [aria-current]')?.scrollIntoView({ block: 'nearest' });
+}
+
+function chaptersIn(content, ids) {
+    const list = el('ul', undefined, 'chapter-list');
+    for (const key of ids) {
+        const li = el('li');
+        li.append(link(key, title(key)), el('span', excerpt(tr(topics.get(key).text)), 'secondary'));
+        list.append(li);
+    }
+    content.append(list);
+}
+
+function referenceLinks(content, ids) {
+    const block = el('section', undefined, 'related');
+    block.append(el('h2', t('related')));
+    const links = el('ul', undefined, 'reference-links');
+    for (const id of ids) {
+        const row = el('li');
+        row.append(link(id, title(id)));
+        links.append(row);
+    }
+    block.append(links);
+    content.append(block);
 }
 
 let rendered;
@@ -325,7 +363,7 @@ function render(restoreScroll = false) {
     staffGeneration++;
     const [asked, pin] = readHash();
     const requested = aliases[asked] || asked;
-    const known = sections.has(requested) || topics.has(requested) || indexPages.includes(requested);
+    const known = parts.has(requested) || sections.has(requested) || topics.has(requested) || indexPages.includes(requested);
     const id = known ? requested : 'home';
     const content = $('content');
     const crumbs = $('crumbs');
@@ -348,7 +386,7 @@ function render(restoreScroll = false) {
     }
     const topic = topics.get(id);
     const home = sectionOf(id);
-    if (home) crumbs.append(el('span', '›'), el('span', tr(home.part.title)));
+    if (home) crumbs.append(el('span', '›'), link(home.part.id, title(home.part.id)));
     if (topic) crumbs.append(el('span', '›'), link(topic.section.id, title(topic.section.id)));
     if (id !== 'home') crumbs.append(el('span', '›'), el('span', title(id)));
     const entryLabel = id === 'items' && itemById.has(pin) ? itemName(pin) :
@@ -385,8 +423,6 @@ function render(restoreScroll = false) {
             paragraph.append(resume);
             content.append(paragraph);
         }
-        content.append(el('h2', t('activities')));
-        showActivities(content);
         if (nav.start.length) {
             const start = el('section', undefined, 'start-here');
             start.append(el('h2', t('startHere')));
@@ -395,12 +431,12 @@ function render(restoreScroll = false) {
             start.append(row);
             content.append(start);
         }
-        for (const part of nav.parts) {
-            const block = el('section', undefined, 'part');
-            block.append(el('h2', tr(part.title), 'part-title'));
-            cards(block, part.sections.map(s => ({ id: s.id, detail: sectionDetail(s), list: s.page ? null : s.topics.slice(0, 4) })));
-            content.append(block);
-        }
+        content.append(el('h2', t('browseParts'), 'section-gap'));
+        cards(content, nav.parts.map(part => ({ id: part.id, detail: tr(part.summary) })), 'part-index');
+    } else if (parts.has(id)) {
+        const part = parts.get(id);
+        content.append(el('p', tr(part.summary), 'summary'));
+        cards(content, part.sections.map(s => ({ id: s.id, detail: sectionDetail(s) })), 'part-index');
     } else if (sections.has(id) && !sections.get(id).page) {
         const section = sections.get(id);
         content.append(el('p', tr(section.summary), 'summary'));
@@ -409,13 +445,15 @@ function render(restoreScroll = false) {
             showIndex(content, 'command-index', pin);
             content.append(el('h2', t('inSection'), 'section-gap'));
         }
-        const list = el('ol', undefined, 'chapter-list');
-        for (const key of section.topics) {
-            const li = el('li');
-            li.append(link(key, title(key)), el('span', excerpt(tr(topics.get(key).text)), 'secondary'));
-            list.append(li);
+        if (section.groups?.length) {
+            for (const group of section.groups) {
+                content.append(el('h2', tr(group.title), 'chapter-group'));
+                chaptersIn(content, group.topics);
+            }
+        } else {
+            chaptersIn(content, section.topics);
         }
-        content.append(list);
+        if (section.links?.length) referenceLinks(content, section.links);
     } else if (topic) {
         const body = el('article', undefined, 'text');
         for (const block of topic.practical || []) {
@@ -440,12 +478,7 @@ function render(restoreScroll = false) {
             content.append(el('h2', t('locations')));
             filterList(content, places.map(pin => ({ id: 'map', pin: pin.id, label: tr(pin.label) })), cards);
         }
-        if (topic.related?.length) {
-            const block = el('section', undefined, 'related');
-            block.append(el('h2', t('related')));
-            cards(block, topic.related.slice(0, 4).map(key => ({ id: key, detail: topics.has(key) ? title(topics.get(key).section.id) : '' })));
-            content.append(block);
-        }
+        if (topic.related?.length) referenceLinks(content, topic.related);
     } else if (id === worldTreeId) {
         window.WikiWorldTree?.(content, pin, {
             data, el, link, button, tr, title, itemName, excerpt, lang, crumbs, svgElement, route, nui, closeBook,
@@ -481,6 +514,7 @@ function render(restoreScroll = false) {
         step(order[i + 1], t('next'), 'next',
             id === worldTreeId ? tr(sectionOf(order[i + 1])?.part.title) || title(order[i + 1]) : undefined);
     } else if (id === 'home') step(order[0], t('next'), 'next');
+    else if (parts.has(id)) step(parts.get(id).sections[0]?.id, t('next'), 'next');
     else if (sections.has(id)) step(sections.get(id).topics[0], t('next'), 'next');
     pager.append(steps);
     if (restoreScroll) scrollReader(history.state?.scroll || 0);
@@ -825,6 +859,10 @@ function showSearch(content, query) {
     for (const cmd of data.commands) add('commands', { id: cmd.chapter, label: '/' + cmd.id, detail: title(cmd.chapter) }, cmd.id, title(cmd.chapter));
     for (const row of topics.values()) add('contents', { id: row.id, detail: tr(row.section.title) }, row.id, tr(row.text),
         ...(row.practical || []).flatMap(block => [tr(block.title), tr(block.text)]));
+    for (const part of parts.values()) add('contents', { id: part.id, detail: tr(part.summary) }, part.id, tr(part.summary));
+    for (const section of sections.values()) {
+        if (!section.page) add('contents', { id: section.id, detail: tr(section.part.title) }, section.id, tr(section.summary));
+    }
     for (const id of indexPages) if (id !== worldTreeId) add('contents', { id }, id);
     if (data.worldTree) {
         add('contents', { id: worldTreeId, label: t(worldTreeId) }, worldTreeId, 'дърво на света връзки схема world dependency gameplay tree');
