@@ -7,7 +7,7 @@ const book = $('book');
 const page = $('page');
 const worldTreeId = 'world-tree';
 const indexPages = [...(data.worldTree ? [worldTreeId] : []), 'map', 'cities', 'command-index', 'items', 'recipes', 'prices', 'job-index', 'bookmarks', 'activity',
-    ...(data.resources.length ? ['resources'] : [])];
+    ...(data.changelog?.length ? ['changelog'] : []), ...(data.resources.length ? ['resources'] : [])];
 const itemById = new Map(data.items.map(item => [item.id, item]));
 const itemName = id => tr(itemById.get(id)?.label) || id;
 // Reader-facing structure (tools/wiki/navigation.json): parts → sections → topics. Older data without nav gets one part per source section.
@@ -87,6 +87,10 @@ const messages = {
         mapShort: 'Банки, лекари, магазини, гари и още - с координати.', itemsShort: 'Каталог на предметите с тегло.',
         recipesShort: 'Какво се готви и изработва и от какво.', pricesShort: 'Какво продават и изкупуват магазините.',
         'job-indexShort': 'Рангове и заплати на службите.', resourcesShort: 'Какво е включено на сървъра.',
+        changelog: 'Промени по сървъра', changelogShort: 'Какво е добавено, поправено и променено напоследък.',
+        changelogHelp: 'Какво е добавено, поправено и променено по сървъра, от най-новото към по-старото. В играта се отваря и с /changelog.',
+        change_added: 'Добавено', change_fixed: 'Поправено', change_changed: 'Променено', changeNew: 'ново', changeKinds: 'Вид промяна',
+        latestChanges: 'Последни промени', allChanges: 'Всички промени',
     },
     en: {
         'world-tree': 'World structure and connections',
@@ -141,6 +145,10 @@ const messages = {
         mapShort: 'Banks, doctors, shops, stations and more, with coordinates.', itemsShort: 'Item catalog with weights.',
         recipesShort: 'What you can cook and craft, and from what.', pricesShort: 'What the shops sell and buy.',
         'job-indexShort': 'Ranks and pay for every post.', resourcesShort: 'What the server runs.',
+        changelog: 'Server changes', changelogShort: 'What was added, fixed and changed lately.',
+        changelogHelp: 'What was added, fixed and changed on the server, newest first. In game it also opens with /changelog.',
+        change_added: 'Added', change_fixed: 'Fixed', change_changed: 'Changed', changeNew: 'new', changeKinds: 'Kind of change',
+        latestChanges: 'Latest changes', allChanges: 'All changes',
     },
 };
 
@@ -276,6 +284,12 @@ function navigation(current) {
         tree.className = 'toc-tree';
         if (current === worldTreeId) tree.setAttribute('aria-current', 'page');
         toc.append(tree);
+    }
+    if (data.changelog?.length) {
+        const news = link('changelog', t('changelog'));
+        news.className = 'toc-tree';
+        if (current === 'changelog') news.setAttribute('aria-current', 'page');
+        toc.append(news);
     }
     const activeSection = sectionOf(current);
     const activePart = parts.get(current) || activeSection?.part;
@@ -431,6 +445,7 @@ function render(restoreScroll = false) {
             start.append(row);
             content.append(start);
         }
+        showLatestChanges(content);
         content.append(el('h2', t('browseParts'), 'section-gap'));
         cards(content, nav.parts.map(part => ({ id: part.id, detail: tr(part.summary) })), 'part-index');
     } else if (parts.has(id)) {
@@ -491,6 +506,8 @@ function render(restoreScroll = false) {
         showActivities(content, pin);
     } else if (id === 'bookmarks') {
         showBookmarks(content);
+    } else if (id === 'changelog') {
+        showChangelog(content, pin);
     } else if (id === 'items' && itemById.has(pin)) {
         showItem(content, pin);
     } else {
@@ -537,6 +554,84 @@ function showActivities(content, id) {
         list.append(row);
     }
     content.append(list, link('activity', t('activities')));
+}
+
+// Server changes (data.changelog, written with tools/changelog/changelog.py). Three kinds, each with its own colour
+// and a word label; entries newer than the reader's last visit carry a "new" mark.
+const changeTypes = ['added', 'fixed', 'changed'];
+let changeFilter = 'all';
+let changesSeen = stored('changelog-seen', null);
+const changeDate = value => new Intl.DateTimeFormat(lang === 'bg' ? 'bg-BG' : 'en-GB',
+    { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(value + 'T00:00:00Z'));
+
+function changeRow(entry, fresh) {
+    const row = el('li', undefined, 'change change-' + entry.type);
+    row.id = 'change-' + entry.id;
+    const body = el('span', undefined, 'change-text');
+    if (fresh) body.append(el('span', t('changeNew'), 'change-new'), ' ');
+    body.append(tr(entry.text));
+    if (entry.topic) {
+        const more = link(entry.topic, title(entry.topic));
+        more.className = 'change-more';
+        body.append(' ', more);
+    }
+    row.append(el('span', t('change_' + entry.type), 'change-tag'), body);
+    return row;
+}
+
+function showChangelog(content, pin) {
+    const all = data.changelog || [];
+    content.append(el('p', t('changelogHelp'), 'summary'));
+    if (!all.length) { content.append(el('p', t('noResults'))); return; }
+    const known = all.findIndex(entry => entry.id === changesSeen);
+    const fresh = new Set(known > 0 ? all.slice(0, known).map(entry => entry.id) : []);
+    if (all.some(entry => entry.id === pin)) changeFilter = 'all';
+    const filters = el('div', undefined, 'buttons change-filter');
+    filters.setAttribute('role', 'group');
+    filters.setAttribute('aria-label', t('changeKinds'));
+    const output = el('div');
+    const draw = () => {
+        output.replaceChildren();
+        let day, list;
+        for (const entry of all) {
+            if (changeFilter !== 'all' && entry.type !== changeFilter) continue;
+            if (entry.date !== day) {
+                day = entry.date;
+                list = el('ul', undefined, 'changes');
+                output.append(el('h2', changeDate(day), 'change-day'), list);
+            }
+            list.append(changeRow(entry, fresh.has(entry.id)));
+        }
+        for (const control of filters.children) control.setAttribute('aria-pressed', String(control.dataset.kind === changeFilter));
+    };
+    for (const kind of ['all', ...changeTypes]) {
+        const count = kind === 'all' ? all.length : all.filter(entry => entry.type === kind).length;
+        const control = button(t(kind === 'all' ? 'all' : 'change_' + kind) + ' (' + count + ')', () => { changeFilter = kind; draw(); });
+        control.dataset.kind = kind;
+        if (kind !== 'all') control.className = 'change-' + kind;
+        filters.append(control);
+    }
+    content.append(filters, output);
+    draw();
+    const chosen = pin && document.getElementById('change-' + pin);
+    if (chosen) {
+        chosen.classList.add('selected');
+        chosen.scrollIntoView({ block: 'center' });
+    }
+    // the next visit marks only what was added after this one; in the game the login notice counts from here too
+    remember('changelog-seen', all[0].id);
+    if (nui) post('changelogSeen', { id: all[0].id }).catch(() => {});
+}
+
+function showLatestChanges(content) {
+    const all = data.changelog || [];
+    if (!all.length) return;
+    const block = el('section', undefined, 'latest-changes');
+    const list = el('ul', undefined, 'changes');
+    for (const entry of all.slice(0, 4)) list.append(changeRow(entry, false));
+    const more = link('changelog', t('allChanges') + ' (' + all.length + ')');
+    block.append(el('h2', t('latestChanges') + ' · ' + changeDate(all[0].date)), list, more);
+    content.append(block);
 }
 
 function showBookmarks(content) {
@@ -875,6 +970,8 @@ function showSearch(content, query) {
     for (const pin of data.locations) add('locations', { id: 'map', pin: pin.id, label: tr(pin.label), detail: tr(data.categories[pin.category]) },
         pin.id, tr(data.regions[pin.region]), tr(data.categories[pin.category]), tr(data.cities[pin.town]));
     for (const [pin, label] of Object.entries(data.cities)) add('cities', { id: 'cities', pin, label: tr(label) }, pin);
+    for (const entry of data.changelog || []) add('changelog', { id: 'changelog', pin: entry.id, label: excerpt(tr(entry.text), 90),
+        detail: changeDate(entry.date) + ' · ' + t('change_' + entry.type) }, entry.id, tr(entry.text), t('change_' + entry.type));
     for (const r of data.resources) add('resources', { id: r.chapter, label: r.id, detail: tr(r.description) }, r.id, tr(r.description));
     for (const item of data.items) add('items', { id: 'items', pin: item.id, label: tr(item.label), detail: item.id }, item.id, tr(item.description));
     for (const r of data.recipes) add('recipes', { id: 'recipes', pin: r.id, label: itemName(r.out.item), detail: r.id }, r.id, r.out.item,
@@ -1244,6 +1341,11 @@ if (nui) {
         if (event.data?.action === 'role') { officerAccess(!book.hidden && event.data.officer === true); return; }
         if (event.data?.action !== 'open') return;
         lang = event.data.language?.toLowerCase().startsWith('en') ? 'en' : 'bg';
+        changesSeen = stored('changelog-seen', null);
+        if (typeof event.data.page === 'string' && readHash()[0] !== event.data.page) {
+            history.replaceState({ ...history.state, scroll: readerScroll() }, '');
+            history.pushState({ depth: depth() + 1 }, '', hash(event.data.page));
+        }
         $('search').value = readHash()[0] === 'search' ? readHash()[1] || '' : '';
         localize();
         render();
