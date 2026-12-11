@@ -749,7 +749,9 @@ function showItem(content, id) {
     const buyback = offers.filter(offer => offer.mode === 'buyback');
     const huntingSources = [['skinning', 'fromHunt'], ['carcass', 'fromCarcass'], ['legendary', 'fromLegendary']]
         .filter(([key]) => data.huntingDrops[key].includes(id));
-    if (!sales.length && !outputs.length && !huntingSources.length) content.append(el('p', t('noSources'), 'summary'));
+    const plant = item.plant;
+    for (const source of plant?.sources || []) content.append(el('p', tr(source)));
+    if (!sales.length && !outputs.length && !huntingSources.length && !plant?.sources?.length) content.append(el('p', t('noSources'), 'summary'));
     for (const [, label] of huntingSources) {
         const note = el('p');
         note.append(link('work_hunting', t(label)));
@@ -771,6 +773,13 @@ function showItem(content, id) {
             id: 'recipes', pin: recipe.id, label: recipe.out.amount + ' × ' + itemName(recipe.out.item),
             detail: recipe.inputs.map(part => part.amount + ' × ' + (part.any || [part.item]).map(itemName).join(' / ')).join(', '),
         })), cards);
+    }
+    if (plant) {
+        if (!inputs.length) content.append(el('h2', t('usedBy')));
+        for (const use of plant.uses || []) content.append(el('p', tr(use)));
+        if (!inputs.length && !plant.uses?.length) content.append(el('p', tr({
+            bg: 'Няма записана рецепта с това растение.', en: 'No recorded recipe uses this plant.',
+        })));
     }
     if (practical?.related.length) {
         content.append(el('h2', t('related')));
