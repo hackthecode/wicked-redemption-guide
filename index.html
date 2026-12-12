@@ -8,6 +8,8 @@
         // [WWRP] only the web copy gets the dark page; in the game (NUI) the page stays transparent even if app.js fails
         if (!(typeof GetParentResourceName === 'function' || /^cfx-nui-/.test(location.hostname) || location.protocol === 'nui:')) {
             document.documentElement.classList.add('web');
+        } else { // in the game: move, size and letters of the window (wr-theme)
+            document.head.appendChild(Object.assign(document.createElement('script'), { src: 'https://cfx-nui-wr-theme/theme/window-layout.js' }));
         }
     </script>
     <link rel="stylesheet" href="style.css?v=changelog">
