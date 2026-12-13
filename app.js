@@ -10,6 +10,8 @@ const indexPages = [...(data.worldTree ? [worldTreeId] : []), 'map', 'cities', '
     ...(data.changelog?.length ? ['changelog'] : []), ...(data.resources.length ? ['resources'] : [])];
 const itemById = new Map(data.items.map(item => [item.id, item]));
 const itemName = id => tr(itemById.get(id)?.label) || id;
+// an ingredient: one item, or any of a kind ("feathers") under the name of the kind
+const partName = part => tr(part.name) || (part.any || [part.item]).map(itemName).join(' / ');
 // Reader-facing structure (tools/wiki/navigation.json): parts → sections → topics. Older data without nav gets one part per source section.
 const nav = data.nav || { start: [], parts: [{ id: 'part_all', title: { bg: 'Съдържание', en: 'Contents' }, sections: [
     ...data.sections.map(s => ({ id: s.id, title: s.title, summary: s.summary, topics: s.entries.map(e => e.id) })),
@@ -771,7 +773,7 @@ function showItem(content, id) {
         if (key === 'usedBy') content.append(el('h2', t(key)));
         filterList(content, recipes.map(recipe => ({
             id: 'recipes', pin: recipe.id, label: recipe.out.amount + ' × ' + itemName(recipe.out.item),
-            detail: recipe.inputs.map(part => part.amount + ' × ' + (part.any || [part.item]).map(itemName).join(' / ')).join(', '),
+            detail: recipe.inputs.map(part => part.amount + ' × ' + partName(part)).join(', '),
         })), cards);
     }
     if (plant) {
@@ -932,7 +934,7 @@ function showIndex(content, id, initialFilter) {
                     ...(Array.isArray(r.station) ? r.station : [r.station]).map(stationLabel),
                     ...r.inputs.flatMap(input => input.any || [input.item]).map(itemName))).map(r => [
                     link('items', r.out.amount + ' × ' + itemName(r.out.item), r.out.item),
-                    r.inputs.map(input => input.amount + ' × ' + (input.any || [input.item]).map(itemName).join(' / ')).join(', '),
+                    r.inputs.map(input => input.amount + ' × ' + partName(input)).join(', '),
                     [r.rank ? t('level') + ' ' + r.rank : '', r.xp !== undefined ? r.xp + ' ' + t('xp') : '',
                         r.seconds + ' ' + t('seconds'),
                         (Array.isArray(r.station) ? r.station : [r.station]).map(stationLabel).join(' / '),
