@@ -699,7 +699,7 @@ function priceTitle(content) {
 function offerPlace(offer) {
     const id = offer.shop?.replace(/[^a-z\d]/gi, '').toLowerCase();
     const pin = data.locations.find(point => point.id === offer.pin ||
-        id && (point.id === 'grocer-' + id || point.id === 'gunsmith-' + id));
+        id && (point.id === 'grocer-' + id || point.id === 'gunsmith-' + id || point.id === 'saloon-' + id));
     return pin ? link('map', tr(pin.label), pin.id) : tr(offer.town);
 }
 
