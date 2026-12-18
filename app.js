@@ -65,7 +65,7 @@ const messages = {
         fromHunt: 'Одиране на животно',
         fromCarcass: 'Предаване на цяло животно на месар',
         fromLegendary: 'Одиране на легендарно животно',
-        noSources: 'Няма записан магазин или рецепта за получаване. Провери свързаните дейности.',
+        noSources: 'Няма потвърден публичен начин за получаване. Присъствието в каталога не гарантира наличност в играта.',
         catalogDate: 'Каталог към', checkStock: 'Провери наличността в играта.',
         sheriff: 'Наръчник на шерифа', staffDenied: 'Достъпът е за служители на смяна.', loading: 'Зареждане…',
         subtitle: 'Ръководство за играчи', contents: 'Съдържание', search: 'Търси в книгата', placeholder: 'Команда, предмет, място…',
@@ -81,9 +81,9 @@ const messages = {
         job: 'Работа', rank: 'Ранг', wage: 'На плащане', source: 'Ресурс', filter: 'Филтрирай', entries: 'записа',
         'job-indexHelp': 'Плащането зависи от смяната и ранга. Интервалът за заплата е {minutes} минути.',
         ingredient: 'Продукти и материали', requirement: 'Изисквания', seconds: 'сек.', level: 'Ниво / ранг', offer: 'Изкупуване', xp: 'опит',
-        recipesHelp: 'Рецептите са от конфигурациите на печките, книгите и работилниците. Показаните изкупни цени за изделия са базови, преди надбавката за качество.',
+        recipesHelp: 'Рецептите са за готвене, занаяти, билкарство, тютюн и дестилация. Показаните изкупни цени за изделия са базови, преди надбавката за качество.',
         resourcesHelp: 'Индекс на ресурсите, които се зареждат от конфигурацията. Библиотеките и картите са описани според ролята им.',
-        itemsHelp: 'Каталог на предметите. Наличността и начинът на получаване зависят от магазините, рецептите и механиките.',
+        itemsHelp: 'Търси по име, дейност или търговец. Избери предмет за източници, употреба и продажба. Натисни съставка, за да проследиш как се набавя.',
         openGuide: 'Отвори книгата', language: 'Език', showMore: 'Покажи още', query: 'Търсене',
         startHere: 'Започни оттук', browseParts: 'Раздели на ръководството', partOverview: 'Преглед на разделите', chapters: 'глави', inSection: 'Глави в раздела', allCommands: 'Всички команди',
         mapShort: 'Банки, лекари, магазини, гари и още - с координати.', itemsShort: 'Каталог на предметите с тегло.',
@@ -123,7 +123,7 @@ const messages = {
         fromHunt: 'Skin an animal',
         fromCarcass: 'Deliver a whole carcass to a butcher',
         fromLegendary: 'Skin a legendary animal',
-        noSources: 'No shop or recipe is listed as a source. Check the related activities.',
+        noSources: 'No public source is confirmed. A catalog entry does not guarantee availability in play.',
         catalogDate: 'Catalog as of', checkStock: 'Check availability in game.',
         sheriff: 'Sheriff handbook', staffDenied: 'Only officers on duty have access.', loading: 'Loading…',
         subtitle: 'Player Guide', contents: 'Contents', search: 'Search the book', placeholder: 'Command, item, place…',
@@ -139,9 +139,9 @@ const messages = {
         job: 'Job', rank: 'Rank', wage: 'Per paycheck', source: 'Resource', filter: 'Filter', entries: 'entries',
         'job-indexHelp': 'Pay depends on duty and rank. The paycheck interval is {minutes} minutes.',
         ingredient: 'Ingredients and materials', requirement: 'Requirements', seconds: 'sec', level: 'Level / rank', offer: 'Buyback', xp: 'XP',
-        recipesHelp: 'Recipes come from the stove, cookbook and workshop configurations. Listed workshop buybacks are base prices before workmanship bonuses.',
+        recipesHelp: 'Recipes cover cooking, crafts, herbalism, tobacco and distilling. Listed workshop buybacks are base prices before workmanship bonuses.',
         resourcesHelp: 'Index of resources enabled in the server configuration. Libraries and maps are listed with their purpose.',
-        itemsHelp: 'Item catalog. Shops, recipes and gameplay determine whether and how players can obtain each item.',
+        itemsHelp: 'Search by item, activity or vendor. Open an item for sources, uses and buyers. Select any ingredient to trace its origins.',
         openGuide: 'Open the book', language: 'Language', showMore: 'Show more', query: 'Search',
         startHere: 'Start here', browseParts: 'Browse the guide', partOverview: 'Section overview', chapters: 'chapters', inSection: 'Chapters in this section', allCommands: 'All commands',
         mapShort: 'Banks, doctors, shops, stations and more, with coordinates.', itemsShort: 'Item catalog with weights.',
@@ -425,8 +425,8 @@ function render(restoreScroll = false) {
         });
         toggle.setAttribute('aria-pressed', String(bookmarks.includes(key)));
         actions.append(toggle);
-        if (data.editorial.rules[id]) actions.append(button(t('copyLink'), () => {
-            const current = nui ? data.editorial.publicUrl + hash(id) : location.href;
+        if (data.editorial.rules[id] || (id === 'items' && entryLabel)) actions.append(button(id === 'items' ? tr({bg: 'Копирай връзка към предмета', en: 'Copy item link'}) : t('copyLink'), () => {
+            const current = nui ? data.editorial.publicUrl + hash(id, pin) : location.href;
             copyValue(current, actions, 'linkCopied');
         }));
         content.append(actions);
@@ -729,7 +729,7 @@ function showHuntingSales(content) {
     const draw = () => {
         output.replaceChildren();
         const rows = itemIds.filter(id => matches(query.value, id, itemName(id))).map(id => [
-            link('items', itemName(id), id), buyerItems.has(id) ? link('items', t('sellHere'), id) : t('noBuyer'),
+            link('items', itemName(id), id), buyerItems.has(id) || itemById.get(id)?.guide?.buyers?.length ? link('items', t('sellHere'), id) : t('noBuyer'),
         ]);
         if (rows.length) filterList(output, rows, (where, subset) => table(where, [t('item'), t('sellHere')], subset));
         else output.append(el('p', t('noResults'), 'summary'));
@@ -738,56 +738,149 @@ function showHuntingSales(content) {
     draw();
 }
 
+const craftAt = {
+    all: ['Печка или огън', 'Stove or campfire', 'world_cooking'],
+    stove: ['Печка', 'Stove', 'world_cooking'], campfire: ['Лагерен огън', 'Campfire', 'work_camp'],
+    blacksmith: ['Ковачница', 'Forge', 'work_trades', 'forge'], tanner: ['Кожарница', 'Tannery', 'work_trades', 'tanning'],
+    carpenter: ['Дърводелница', 'Carpentry workshop', 'work_trades', 'workbench'],
+    herbalism: ['Билкарство', 'Herbalism', 'work_herbalbook'], mortar: ['Хаванче', 'Mortar and pestle', 'jobs_herbalist'],
+    'crafting-book': ['Книга за изработка', 'Crafting book', 'world_equipment'],
+    smelter: ['Топилня', 'Smelter', 'work_mining', 'smelt'],
+    tobacco: ['Тютюнева маса', 'Tobacco bench', 'work_tobacco', 'tobacco_bench'],
+    still: ['Казан', 'Still', 'outlaw_moonshine'],
+};
+const stationLabel = key => craftAt[key]?.[lang === 'bg' ? 0 : 1] || key;
+const stations = recipe => [recipe.station].flat();
+function recipeNeeds(r) {
+    return [r.rank ? t('level') + ' ' + r.rank : '', r.xp !== undefined ? r.xp + ' ' + t('xp') : '',
+        number(r.seconds) + ' ' + t('seconds'), r.job || ''].filter(Boolean).join(' · ');
+}
+function itemTerms(item) {
+    return Object.values(item.guide || {}).flat().map(tr).join(' ') + ' ' +
+        [...(item.plant?.sources || []), ...(item.plant?.uses || [])].map(tr).join(' ');
+}
+function itemLinks(parent, ids) {
+    for (const id of ids) parent.append(link('items', itemName(id), id));
+}
 function showItem(content, id) {
-    const item = itemById.get(id);
-    const practical = data.practical?.[id];
-    content.append(el('p', [id, tr(data.itemCategories?.[item.category]) || item.category, number(item.weight) + ' g'].join(' · '), 'secondary'));
-    for (const value of [tr(item.description), tr(practical?.note)].filter(Boolean)) content.append(el('p', value, 'text'));
-    const outputs = data.recipes.filter(recipe => recipe.out.item === id);
-    const inputs = data.recipes.filter(recipe => recipe.inputs.some(part => (part.any || [part.item]).includes(id)));
-    const offers = data.prices.filter(offer => offer.item === id);
-    content.append(el('h2', t('madeBy')));
-    const sales = offers.filter(offer => offer.mode === 'sale');
-    const buyback = offers.filter(offer => offer.mode === 'buyback');
-    const huntingSources = [['skinning', 'fromHunt'], ['carcass', 'fromCarcass'], ['legendary', 'fromLegendary']]
+    const item = itemById.get(id), practical = data.practical?.[id], guide = item.guide || {};
+    const outputs = data.recipes.filter(r => r.out.item === id);
+    const inputs = data.recipes.filter(r => r.book === id || [...r.inputs, ...(r.tools || [])].some(p => (p.any || [p.item]).includes(id)));
+    const offers = data.prices.filter(o => o.item === id);
+    const sales = offers.filter(o => o.mode === 'sale'), buyback = offers.filter(o => o.mode === 'buyback');
+    const hunts = [['skinning', 'fromHunt'], ['carcass', 'fromCarcass'], ['legendary', 'fromLegendary']]
         .filter(([key]) => data.huntingDrops[key].includes(id));
-    const plant = item.plant;
-    for (const source of plant?.sources || []) content.append(el('p', tr(source)));
-    if (!sales.length && !outputs.length && !huntingSources.length && !plant?.sources?.length) content.append(el('p', t('noSources'), 'summary'));
-    for (const [, label] of huntingSources) {
+    const places = new Set(), related = new Set(practical?.related || []);
+    const say = (bg, en) => tr({bg, en});
+    function fact(parent, text) {
+        const card = el('div', undefined, 'item-route');
+        card.append(el('div', text));
+        parent.append(card);
+        return card;
+    }
+    function routes(rows) {
+        for (const row of rows || []) {
+            const card = fact(content, tr(row));
+            if (row.topic) related.add(row.topic);
+            if (row.place) places.add(row.place);
+            if (row.pins) {
+                const pins = el('div', undefined, 'item-links');
+                for (const point of data.locations.filter(p => row.pins.includes(p.id)))
+                    pins.append(link('map', tr(point.label), point.id));
+                card.append(pins);
+            }
+            if (row.links?.length) {
+                const links = el('div', undefined, 'item-links');
+                itemLinks(links, row.links);
+                card.append(links);
+            }
+        }
+    }
+    function recipes(rows) {
+        for (const r of rows) {
+            const card = fact(content, stations(r).map(stationLabel).join(' / ') + ' · ' + recipeNeeds(r));
+            for (const key of stations(r)) {
+                const [, , topic, place] = craftAt[key] || [];
+                if (topic) related.add(topic);
+                if (place) places.add(place);
+            }
+            const result = el('strong');
+            const label = r.out.amount + ' × ' + itemName(r.out.item);
+            result.append(id === r.out.item ? label : link('items', label, r.out.item));
+            card.prepend(result);
+            const parts = el('div', undefined, 'item-links');
+            for (const p of r.inputs) {
+                if (p.any) {
+                    const choices = el('details');
+                    choices.append(el('summary', p.amount + ' × ' + (tr(p.name) || say('По избор', 'Any one'))));
+                    itemLinks(choices, p.any);
+                    parts.append(choices);
+                } else parts.append(p.item === id ? el('strong', p.amount + ' × ' + itemName(id)) :
+                    link('items', p.amount + ' × ' + itemName(p.item), p.item));
+            }
+            if (r.book || r.tools?.length) {
+                parts.append(el('span', t('requirement')));
+                itemLinks(parts, [r.book, ...(r.tools || []).map(p => p.item)].filter(Boolean));
+            }
+            card.append(parts);
+        }
+    }
+    content.append(el('p', [tr(data.itemCategories?.[item.category]) || item.category, number(item.weight) + say(' г', ' g')].join(' · '), 'secondary'));
+    const description = tr(item.description);
+    if (description && !/полезно е да го имаш|useful item to have around/i.test(description))
+        content.append(el('p', description, 'text'));
+    if (practical?.note && (inputs.length || guide.uses?.length || item.plant?.uses?.length))
+        content.append(el('p', tr(practical.note), 'text'));
+    const jumps = el('div', undefined, 'buttons item-jumps');
+    content.append(jumps);
+    function section(label) {
+        const heading = el('h2', label);
+        content.append(heading);
+        jumps.append(button(label, () => heading.scrollIntoView({block:'start'})));
+    }
+    section(t('madeBy'));
+    routes(guide.sources);
+    routes(item.plant?.sources);
+    for (const [, label] of hunts) {
         const note = el('p');
         note.append(link('work_hunting', t(label)));
         content.append(note);
     }
+    recipes(outputs);
     if (sales.length) table(content, [t('name'), t('mode'), t('basePrice')],
-        sales.map(offer => [offerPlace(offer), offerMode(offer), offerPrice(offer)]));
-    content.append(el('h2', t('sellHere')));
+        sales.map(o => [offerPlace(o), offerMode(o), offerPrice(o)]));
+    if (!sales.length && !outputs.length && !hunts.length && !item.plant?.sources?.length && !guide.sources?.length)
+        content.append(el('p', t('noSources'), 'summary'));
+    section(t('usedBy'));
+    routes(guide.uses);
+    routes(item.plant?.uses);
+    recipes(inputs);
+    if (!inputs.length && !guide.uses?.length && !item.plant?.uses?.length)
+        content.append(el('p', tr(practical?.note) || (buyback.length || guide.buyers?.length ?
+            say('Можеш да продадеш предмета. Няма записана рецепта с него.', 'You can sell this item. No recipe lists it as an ingredient.') :
+            say('Няма потвърдена допълнителна употреба в справката.', 'No additional use is confirmed in this guide.')), 'summary'));
+    section(t('sellHere'));
+    routes(guide.buyers);
     if (buyback.length) {
         priceTitle(content);
-        table(content, [t('name'), t('basePrice')], buyback.map(offer => [offerPlace(offer), offerPrice(offer)]));
-    } else {
-        content.append(el('p', t('noBuyer'), 'summary'));
+        table(content, [t('name'), t('basePrice')], buyback.map(o => [offerPlace(o), offerPrice(o)]));
+    } else if (!guide.buyers?.length) content.append(el('p', t('noBuyer'), 'summary'));
+    if (places.size) {
+        section(t('locations'));
+        for (const group of places) {
+            const pins = data.locations.filter(p => p.category === group);
+            const links = el('div', undefined, 'item-links');
+            for (const pin of pins) links.append(link('map', tr(pin.label), pin.id));
+            content.append(links);
+        }
     }
-    for (const [key, recipes] of [['madeBy', outputs], ['usedBy', inputs]]) {
-        if (!recipes.length) continue;
-        if (key === 'usedBy') content.append(el('h2', t(key)));
-        filterList(content, recipes.map(recipe => ({
-            id: 'recipes', pin: recipe.id, label: recipe.out.amount + ' × ' + itemName(recipe.out.item),
-            detail: recipe.inputs.map(part => part.amount + ' × ' + partName(part)).join(', '),
-        })), cards);
-    }
-    if (plant) {
-        if (!inputs.length) content.append(el('h2', t('usedBy')));
-        for (const use of plant.uses || []) content.append(el('p', tr(use)));
-        if (!inputs.length && !plant.uses?.length) content.append(el('p', tr({
-            bg: 'Няма записана рецепта с това растение.', en: 'No recorded recipe uses this plant.',
-        })));
-    }
-    if (practical?.related.length) {
+    if (related.size) {
         content.append(el('h2', t('related')));
-        cards(content, practical.related.map(id => ({ id })));
+        cards(content, [...related].map(id => ({ id })));
     }
-    content.append(link('items', t('items')));
+    const technical = el('details');
+    technical.append(el('summary', say('Код на предмета', 'Item ID')), el('code', id));
+    content.append(technical, link('items', t('items')));
 }
 
 function showCities(content, id) {
@@ -863,7 +956,26 @@ function showIndex(content, id, initialFilter) {
     const note = messages[lang][id + 'Help'];
     if (note) content.append(el('p', note.replace('{minutes}', data.paycheckMinutes), 'summary'));
     content.append(query, output);
-    let town, mode, sort, buyer;
+    let town, mode, sort, buyer, availability;
+    const known = new Set([...Object.values(data.huntingDrops).flat(), ...data.recipes.map(r => r.out.item)]);
+    const buyers = new Set();
+    if (id === 'items') {
+        for (const o of data.prices) (o.mode === 'sale' ? known : buyers).add(o.item);
+        for (const i of data.items) {
+            if (i.guide?.sources?.length || i.plant?.sources?.length) known.add(i.id);
+            if (i.guide?.buyers?.length) buyers.add(i.id);
+        }
+        const label = (bg, en) => tr({bg, en});
+        availability = field(t('filter'), [
+            ['source', label('С потвърден източник', 'Known source')],
+            ['buyer', label('С купувач', 'Has buyer')],
+            ['unknown', label('Без потвърден източник', 'Unconfirmed source')],
+        ]);
+        const filters = el('div', undefined, 'filters');
+        filters.append(availability.wrap);
+        output.before(filters);
+        availability.control.addEventListener('change', draw);
+    }
     if (id === 'prices') {
         priceTitle(content);
         town = field(t('town'), Object.entries(data.cities).map(([key, value]) => [key, tr(value)]));
@@ -882,19 +994,6 @@ function showIndex(content, id, initialFilter) {
         output.before(filters);
         for (const filter of [town, mode, buyer, sort]) filter.control.addEventListener('change', draw);
     }
-    const stationLabel = key => {
-        const names = {
-            all: { bg: 'Печка или огън', en: 'Stove or campfire' },
-            stove: { bg: 'Печка', en: 'Stove' },
-            blacksmith: { bg: 'Ковачница', en: 'Forge' },
-            tanner: { bg: 'Кожарница', en: 'Tannery' },
-            carpenter: { bg: 'Дърводелница', en: 'Carpentry workshop' },
-            herbalism: { bg: 'Билкарство', en: 'Herbalism' },
-            'crafting-book': { bg: 'Книга за изработка', en: 'Crafting book' },
-            smelter: { bg: 'Топилня', en: 'Smelter' },
-        };
-        return tr(names[key]) || key;
-    };
     function draw() {
         const q = query.value;
         const selectors = {
@@ -909,9 +1008,13 @@ function showIndex(content, id, initialFilter) {
                     [r.id, tr(r.description), link(r.chapter, title(r.chapter))]),
             ],
             items: () => [
-                [t('name'), 'ID', t('category'), t('weight')],
-                data.items.filter(r => matches(q, r.id, tr(r.label), tr(r.description), r.category)).map(r =>
-                    [link('items', tr(r.label), r.id), r.id, tr(data.itemCategories?.[r.category]) || r.category, number(r.weight) + ' g']),
+                [t('name'), t('category'), t('weight'), t('madeBy'), t('sellHere')],
+                data.items.filter(r =>
+                    (!availability.control.value || (availability.control.value === 'buyer' ? buyers.has(r.id) :
+                        known.has(r.id) === (availability.control.value === 'source'))) && matches(q, r.id, tr(r.label), tr(r.description), r.category, tr(data.itemCategories?.[r.category]), itemTerms(r))).map(r =>
+                    [link('items', tr(r.label), r.id), tr(data.itemCategories?.[r.category]) || r.category, number(r.weight) + tr({bg:' г', en:' g'}),
+                     known.has(r.id) ? link('items', tr({bg:'Виж източника',en:'View source'}), r.id) : '—',
+                     buyers.has(r.id) ? link('items', tr({bg:'Виж купувача',en:'View buyer'}), r.id) : '—']),
             ],
             'job-index': () => [
                 [t('job'), t('rank'), t('wage')],
@@ -930,7 +1033,7 @@ function showIndex(content, id, initialFilter) {
             ],
             recipes: () => [
                 [t('item'), t('ingredient'), t('requirement'), t('offer')],
-                data.recipes.filter(r => matches(q, r.id, r.out.item, itemName(r.out.item), r.book || '',
+                data.recipes.filter(r => matches(q, r.id, r.out.item, itemName(r.out.item), r.book || '', r.book ? itemName(r.book) : '',
                     ...(Array.isArray(r.station) ? r.station : [r.station]).map(stationLabel),
                     ...r.inputs.flatMap(input => input.any || [input.item]).map(itemName))).map(r => [
                     link('items', r.out.amount + ' × ' + itemName(r.out.item), r.out.item),
@@ -984,7 +1087,7 @@ function showSearch(content, query) {
     for (const entry of data.changelog || []) add('changelog', { id: 'changelog', pin: entry.id, label: excerpt(tr(entry.text), 90),
         detail: changeDate(entry.date) + ' · ' + t('change_' + entry.type) }, entry.id, tr(entry.text), t('change_' + entry.type));
     for (const r of data.resources) add('resources', { id: r.chapter, label: r.id, detail: tr(r.description) }, r.id, tr(r.description));
-    for (const item of data.items) add('items', { id: 'items', pin: item.id, label: tr(item.label), detail: item.id }, item.id, tr(item.description));
+    for (const item of data.items) add('items', { id: 'items', pin: item.id, label: tr(item.label), detail: item.id }, item.id, tr(item.description), itemTerms(item));
     for (const r of data.recipes) add('recipes', { id: 'recipes', pin: r.id, label: itemName(r.out.item), detail: r.id }, r.id, r.out.item,
         ...r.inputs.flatMap(input => input.any || [input.item]).flatMap(id => [id, itemName(id)]));
     content.append(el('h1', t('searchResults')));

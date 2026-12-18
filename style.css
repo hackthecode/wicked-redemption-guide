@@ -220,3 +220,15 @@ th { color: var(--brass); }
 .latest-changes h2 { margin: 0 0 .3rem; font-size: 1.15rem; }
 .latest-changes .changes { margin-bottom: .6rem; }
 @media (max-width: 560px) { .change { grid-template-columns: minmax(0, 1fr); gap: .35rem; } .change-tag { justify-self: start; } }
+
+/* Item reference: compact routes and clickable components. */
+.item-route { border-inline-start: 3px solid var(--brass); padding: .6rem .9rem; margin: .55rem 0; background: #261b14; overflow-wrap: anywhere; }
+.item-route strong { font-size: 1.08rem; }
+.item-links { display:flex; flex-wrap:wrap; gap:.35rem; margin:.45rem 0; align-items:center; }
+.item-links a, .item-links summary { display:inline-block; padding:.22rem .55rem; background:var(--paper); border:1px solid var(--edge); border-radius:4px; text-decoration:none; overflow-wrap:anywhere; }
+.item-links a:hover, .item-links a:focus-visible, .item-links summary:hover { background:var(--wine); color:var(--ink); }
+.item-links details { min-width:0; }
+.item-links summary { cursor:pointer; display:list-item; color:var(--brass); }
+.item-links details a { margin:.2rem; }
+.item-jumps button { padding:.35rem .65rem; }
+.item-route + h2, .item-jumps + h2 { scroll-margin-block-start:1rem; }
