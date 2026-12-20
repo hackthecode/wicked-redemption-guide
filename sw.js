@@ -1,4 +1,4 @@
-const VERSION='50b0f96b4d7686d5', PREFIX='wr-reader-', CACHE=PREFIX+VERSION;
+const VERSION='09645b96b30744b6', PREFIX='wr-reader-', CACHE=PREFIX+VERSION;
 const FILES=["index.html","cartography.js","cartography.css","reader.js","inventory.json","trade.json","atlas.js","app.js","style.css","world-tree.js","manifest.webmanifest","catalog.html","assets/catalog.webp","assets/guide-cooking.webp","assets/guide-mining.webp","assets/guide-selling.webp","assets/icon192.png","assets/icon512.png","assets/map.jpg","assets/wr-baner.jpg","assets/wr-logo.png","fonts/body-cyr.woff2","fonts/body-lat.woff2","fonts/title-cyr.woff2","fonts/title-lat.woff2"];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(CACHE);
