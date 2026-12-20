@@ -432,7 +432,7 @@ function render(restoreScroll = false) {
         });
         toggle.setAttribute('aria-pressed', String(bookmarks.includes(key)));
         actions.append(toggle);
-        if (data.editorial.rules[id] || (id === 'items' && entryLabel) || (toolsWR[id] && pin)) actions.append(button(id === 'items' ? tr({bg: 'Копирай връзка към предмета', en: 'Copy item link'}) : t('copyLink'), () => {
+        if (data.editorial.rules[id] || (id === 'items' && entryLabel) || (toolsWR[id] && pin)) actions.append(button(id === 'items' ? tr({bg: 'Копирай връзка към предмета', en: 'Copy item link'}) : toolsWR[id]?sayWR('Копирай връзка','Copy link'):t('copyLink'), () => {
             const current = nui ? data.editorial.publicUrl + hash(id, pin) : location.href;
             copyValue(current, actions, 'linkCopied');
         }));
@@ -1091,11 +1091,21 @@ function showIndex(content, id, initialFilter) {
 }
 
 function showSearch(content, query) {
+    const original=query;
+    const goal=[
+        [/изкарам пари|спечеля пари|доходи|печалба|earn money|make money/i,['start_ladder','start_oddjobs','start_money']],
+        [/къщ|жилищ|наем|rent a house|housing/i,['world_housing']],
+        [/куче|кучета|dog/i,['work_huntdog']],
+        [/ковач|kovach|blacksmith/i,['careers/blacksmith','work_trades','work_mining']],
+        [/бинт|бандаж|bandage/i,['items/bandage','jobs_medic']],
+        [/как да продам|къде да продам|where to sell/i,['cargo','start_shops']],
+        [/пчел|кошер|hive|beefood/i,['farm/work_bees','work_bees']],
+    ].find(([test])=>test.test(query))?.[1]||[];
     query=query.replace(/^как (да )?(си )?(изкарам|спечеля) пари.*$/i,'доходи').replace(/^как (да )?(си )?(купя|наема) къща.*$/i,'жилища');
     const target = tokens(query).join(' ');
     const groups = new Map();
     clearTimeout(wrTimer);
-    wrTimer=setTimeout(()=>{if(readHash()[0]==='search')remember('recent-search',[query,...stored('recent-search',[]).filter(s=>s!==query)].slice(0,5))},600);
+    wrTimer=setTimeout(()=>{if(readHash()[0]==='search')remember('recent-search',[original,...stored('recent-search',[]).filter(s=>s!==original)].slice(0,5))},600);
     const add = (group, row, key, ...terms) => {
         const display = row.label || title(row.id);
         const exact = [key, display].some(value => tokens(value).join(' ') === target);
@@ -1130,8 +1140,17 @@ function showSearch(content, query) {
         ...r.inputs.flatMap(input => input.any || [input.item]).flatMap(id => [id, itemName(id)]));
     content.append(el('h1', t('searchResults')));
     content.append(button(t('back'), backFromPage));
+    if(goal.length){
+        const picks=wrRow(el('b',sayWR('Започни тук','Start here')));
+        for(const ref of goal){
+            const [id,pin]=ref.split('/');
+            if(id==='items'&&!itemById.has(pin))continue;
+            picks.append(link(id,id==='items'?itemName(pin):id==='careers'?tr(data.jobs.find(j=>j.id===pin)?.label):title(id),pin));
+        }
+        content.append(picks);
+    }
     if (!groups.size) {
-        content.append(el('p', t('noResults')));
+        if(!goal.length)content.append(el('p', t('noResults')));
         const correction = data.editorial.corrections[target];
         if(!correction)wrSuggest(content,target);
         if (correction) content.append(link('search', t('didYouMean') + ': ' + correction, correction));

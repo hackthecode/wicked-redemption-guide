@@ -34,7 +34,7 @@ function amount(label,n,fn,min=1,max=9999){
  wrap.append(q);return wrap;
 }
 const wrSort=rows=>rows.sort((a,b)=>a[1].localeCompare(b[1],lang));
-function wrRow(...parts){const row=el('div',undefined,'wr-row');row.append(...parts);return row}
+function wrRow(...parts){const row=el('div',undefined,'wr-row');row.append(...parts.filter(x=>x!=='').map(x=>x instanceof Node?x:el('span',String(x))));return row}
 function wrNote(s){return el('p',s,'summary')}
 function wrOffers(id,buy=false){
  const rows=data.prices.filter(o=>o.item===id&&o.mode===(buy?'sale':'buyback')).map(o=>({...o}));
