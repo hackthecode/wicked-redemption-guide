@@ -37,6 +37,7 @@ const wrGlyphs={
 'cards':'M5 2h14v20H5zM12 6l4 6-4 6-4-6z',
 'newspaper':'M5 3h16v17H4q-2 0-2-2V7h3zM8 7h10M8 11h4v5H8zM15 11h3m-3 4h3',
 'tobacco_buyer':'M5 21L18 5M6 18Q0 1 21 3q0 20-15 15M11 13V8m0 5h5',
+'livestock':'M9 7Q1 8 2 3l5 2h10l5-2q1 5-7 4M6 7l2 12q4 4 8 0l2-12M10 10h.2M14 10h.2M8 16q4-3 8 0M11 18h2',
 'tower':'M4 6l8-4 8 4v8H4zM4 7h16M7 14l-2 8m12-8 2 8M7 14l10 7M7 21l10-7',
 'depot':'M2 10l10-8 10 8M4 11v10h16V11M8 21v-9h8v9M9 15h6',
 'switch':'M6 22V2m6 20V2m0 11 8-9M6 19L19 5M4 6h10M4 17h10'
@@ -45,7 +46,7 @@ const wrGlyphs={
 
 // No player positions in the serialized view or in the web build.
 function mountAtlas(content,pinId){
- const S=sayWR,M=data.cartography,P=data.locations,by=new Map(P.map(p=>[p.id,p]));
+ const S=sayWR,M=data.cartography,P=data.locations.map(p=>({...p})),by=new Map(P.map(p=>[p.id,p]));
  const root=el('section',undefined,'wr-map'),bar=el('div',undefined,'wm-bar'),body=el('div',undefined,'wm-body'),
  panel=el('aside',undefined,'wm-panel'),canvas=el('div',undefined,'wm-canvas'),detail=el('div',undefined,'wm-detail'),
  hud=el('div',undefined,'wm-hud'),status=el('span'),clock=el('span'),scale=el('span',undefined,'wm-scale'),
@@ -63,23 +64,39 @@ function mountAtlas(content,pinId){
  const bounds=data.mapBounds,A=data.mapImageBounds||bounds,world=A.maxX-A.minX,height=A.maxY-A.minY;
  let selected=by.get(pinId),origin,player,time,disposed=false,mode='all',cats=[],region='',fav=false,grid=false,
      current='',action='all',line='',count=1,sort='name',zoom=1,cx=(A.minX+A.maxX)/2,cy=(A.minY+A.maxY)/2,
-     w=0,h=0,k=1,frame,measure,active=[],zones=[],fan='',filter='',focusNext=true;
+     w=0,h=0,k=1,frame,measure,active=[],zones=[],fan='',plantKind='';
+ const plantKinds={
+   herb:[S('Билки и растения','Herbs and plants'),'#29603a'],
+   fruit:[S('Диви плодове','Wild fruit'),'#a73532'],
+   fungi:[S('Гъби','Mushrooms'),'#734120'],
+   flower:[S('Цветя','Flowers'),'#753783']
+ };
+ function kind(id){
+   if(/boletus|chanterell|mushroom|rams_head/.test(id))return 'fungi';
+   if(/berry|current|currant|agarita/.test(id))return 'fruit';
+   if(/flower|daisy|poppy|snowdrop|bonnet|feverfew/.test(id))return 'flower';
+   return 'herb';
+ }
+ const plants=()=>data.items.filter(i=>i.plant?.towns&&(!plantKind||kind(i.id)===plantKind));
  const stars=new Set(stored('fav-places',[])),initial=stored('atlas-view-v1',null);
  if(!pinId&&initial&&[initial.x,initial.y,initial.z].every(Number.isFinite)){
    cx=initial.x;cy=initial.y;zoom=initial.z;grid=!!initial.grid;
  }
  const money=n=>'$'+n.toFixed(2),distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
  const dist=d=>d<1000?Math.round(d)+S(' м',' m'):(d/1000).toFixed(2)+S(' км',' km');
- const pinName=p=>tr(p.label).split(' · 0')[0];
+ const pinName=p=>tr(p.label).replace(/ · \d\d:\d\d–\d\d:\d\d$/,'');
  const normal=v=>roman(String(v).toLowerCase().trim().replace(/ё/g,'е'));
  const search=el('input');search.type='search';search.placeholder=S('Място или предмет…','Place or item…');search.setAttribute('aria-label',search.placeholder);
  const suggestions=el('div',undefined,'wm-suggest'),searchBox=el('div',undefined,'wm-search');searchBox.append(search,suggestions);
  const drawer=btn('☰',()=>{root.classList.toggle('fold');press(drawer,!root.classList.contains('fold'))},S('Списък и филтри','List and filters'));
  const tab=pick(S('Слой','Layer'),Object.entries(names),mode,v=>change(v));
- const full=btn('⛶',()=>{root.classList.toggle('large');press(full,root.classList.contains('large'))},S('Цял екран','Full screen'));
+ const full=btn('⛶',()=>{const big=root.classList.toggle('large');press(full,big);
+   // Keep the map independent of the configured NUI window scale.
+   (big?document.body:content).append(root);full.focus({preventScroll:true})},S('Цял екран','Full screen'));
  const exit=btn('×',()=>root.classList.contains('large')?full.click():backFromPage(),S('Назад','Back'));
  const nearby=btn(S('Наблизо','Nearby'),async()=>{
-   if(!origin&&nui)await locate();
+   if(nui&&(!origin||origin===player))await locate();
+   if(disposed)return;
    if(!origin){root.classList.remove('fold');options.querySelector('.wm-origin')?.focus();status.textContent=S('Избери начално място','Choose a starting point');return}
    sort='near';refresh();if(active.length)choose(active[0]);
  });
@@ -88,6 +105,15 @@ function mountAtlas(content,pinId){
  const paper=svgElement('image',{href:data.mapImageUrl,preserveAspectRatio:'none'});
  const under=svgElement('g',{}),markers=svgElement('g',{});
  svg.append(paper,under,markers);
+ const tip=el('div',undefined,'wm-tip');canvas.append(tip);
+ svg.addEventListener('pointerover',e=>{
+   const id=e.target.closest('[data-id]')?.dataset.id;
+   const box=svg.getBoundingClientRect();
+   tip.textContent=id&&by.has(id)?pinName(by.get(id)):'';
+   tip.style.left=Math.max(8,Math.min(box.width-185,e.clientX-box.left-70))+'px';
+   tip.style.top=Math.max(8,e.clientY-box.top-58)+'px'
+ });
+ svg.onpointerleave=()=>{tip.textContent=''};
  const controls=el('div',undefined,'wm-controls');
  controls.append(btn('+',()=>magnify(1.6),t('zoomIn')),btn('−',()=>magnify(1/1.6),t('zoomOut')),
   btn('⌂',()=>{cx=(A.minX+A.maxX)/2;cy=(A.minY+A.maxY)/2;zoom=1;fan='';paint()},t('reset')));
@@ -105,7 +131,7 @@ function mountAtlas(content,pinId){
   for(const p of P)if(p.category===category&&!trades.get(p.id).some(o=>o.item===item&&o.mode==='buyback'))
    trades.get(p.id).push({item,price,mode:'buyback',variable:true,...extra});
  }
- for(const o of M.quotes)quote(o.item,o.price,o.category);
+ for(const o of M.quotes)quote(o.item,o.price,o.category,o.category==='livestock'?{limit:M.dairyLimit}:{});
  for(const o of data.oreBuyback)quote(o.item,o.price,'forge',{limit:data.trades.ore});
  for(const r of data.recipes)if(r.price?.price)quote(r.out.item,r.price.price,craftAt[stations(r)[0]]?.[3],{limit:data.trades.caps[stations(r)[0]]||data.trades.goods});
  const related=(p,item,kind)=>trades.get(p.id).filter(o=>o.item===item&&(!kind||o.mode===kind));
@@ -127,6 +153,10 @@ function mountAtlas(content,pinId){
    suggestions.replaceChildren();let v=normal(search.value);if(!v)return;
    for(const p of publicPins.filter(p=>normal(p.label.bg+' '+p.label.en).includes(v)).slice(0,5))
      suggestions.append(btn('⌖ '+pinName(p),()=>{change('all');choose(p)}));
+   for(const [id,title] of Object.entries(data.categories)){
+     const synonyms={forge:'ковач smith blacksmith',mine:'мини миньор mining',law:'полиция закон police',doctor:'доктор медик medic',rail:'влак влакове train',grocer:'храна food'};
+     if(normal(title.bg+' '+title.en+' '+(synonyms[id]||'')).includes(v))suggestions.append(btn('≡ '+tr(title),()=>{change('all');cats=[id];refresh(true)}));
+   }
    const hits=searchable.filter(a=>a[1].includes(v)).sort((a,b)=>a[1].indexOf(v)-b[1].indexOf(v));
    for(const [id] of hits.slice(0,35))suggestions.append(btn('◇ '+itemName(id),()=>change('trade',id)));
    if(!suggestions.children.length)suggestions.append(note(t('noResults')));
@@ -135,11 +165,11 @@ function mountAtlas(content,pinId){
  root.addEventListener('pointerdown',e=>{if(!searchBox.contains(e.target))suggestions.replaceChildren()});
  function change(m,id=''){
     mode=m;tab.value=m;selected=null;detail.replaceChildren();search.value='';suggestions.replaceChildren();
-    line='';filter='';current=id;count=1;action='all';sort=origin?'near':'name';region='';fav=false;cats=[];fan='';
+    line='';plantKind='';current=id;count=1;action='all';sort=origin?'near':'name';region='';fav=false;cats=[];fan='';
     root.classList.remove('fold');press(drawer,true);refresh(true);
  }
  function choose(p,pan=true){
-    selected=p;if(pan){cx=p.x;cy=p.y;zoom=Math.max(zoom,10);fan=''}
+    selected=p;if(pan){cx=p.x;cy=p.y;zoom=Math.max(zoom,24);fan=''}
     if(innerWidth<720)root.classList.add('fold');
     card();paint();
     for(const n of results.children)n.classList.toggle('chosen',n.dataset.pin===p.id);
@@ -157,6 +187,7 @@ function mountAtlas(content,pinId){
    const coords=[p.x,p.y,p.z].map(n=>n.toFixed(2)).join(', ');
    actions.append(btn(t('copy'),()=>copyValue(coords,detail,'copied'),t('coordinates')));
    detail.append(note(coords),actions);
+   if(p.category==='livestock'&&!nui)detail.append(note(S('Място по подразбиране. В играта търговецът може да е преместен.','Default location. The trader may have moved in game.')));
    if(p.category==='rail'){
      if(M.desks.includes(p.id))detail.append(note(S('Билет на гарата · ','Station ticket · ')+money(M.ticket)));
      for(const [k,ids] of Object.entries(M.routes))if(ids.includes(p.id))
@@ -217,21 +248,38 @@ function mountAtlas(content,pinId){
    }
    if(mode==='coach')aside.append(note(S('Схематични връзки, без завоите на пътя.','Schematic connections, not road geometry.')));
    if(mode==='plant'||mode==='mine'||mode==='fish'||mode==='hunt'){
+     const relatedTopic={mine:'work_mining',plant:'work_farming',fish:'work_fishing',hunt:'work_hunting'}[mode];
+     aside.append(link(relatedTopic,title(relatedTopic)));
+     if(mode==='plant'){
+       options.append(control(S('Всички растения','All plants'),Object.entries(plantKinds).map(([id,[label]])=>[id,label]),plantKind,v=>{plantKind=v;current='';refresh(true)}));
+       const key=kind(current),tag=el('span',!current&&!plantKind?S('Всички райони','All areas'):plantKinds[plantKind||key][0]);
+       tag.style.borderLeft='12px solid '+plantKinds[plantKind||key][1];tag.style.paddingLeft='6px';aside.append(tag);
+     }
      let list=mode==='hunt'?Object.entries(M.wildlife).map(([k,v])=>[k,tr(v)]):
-       data.items.filter(i=>mode==='plant'?i.plant?.towns:mode==='mine'?M.ores.includes(i.id):M.areas.some(z=>z.fish.includes(i.id))).map(i=>[i.id,tr(i.label)]);
+       data.items.filter(i=>mode==='plant'?i.plant?.towns&&(!plantKind||kind(i.id)===plantKind):mode==='mine'?M.ores.includes(i.id):M.areas.some(z=>z.fish.includes(i.id))).map(i=>[i.id,tr(i.label)]);
      options.append(control(t('all'),list.sort((a,b)=>a[1].localeCompare(b[1],lang)),current,v=>{current=v;refresh(true)}));
-     if(mode==='plant')aside.append(note(S('Зелено · ориентири за бране, до 2 км от града. Червено · забранено засаждане. Извън зоните важат и условията на терена.','Green · gathering near towns, within 2 km. Red · planting prohibited. Other terrain rules still apply.')));
+     if(mode==='plant')aside.append(note(S('Пунктир · ориентир за бране до 2 км от града. Плътен червен контур · забранено засаждане. Извън него провери терена и достъпа.','Dashed · gathering within 2 km of town. Solid red · planting prohibited. Other terrain rules still apply.')));
      if(mode==='mine')aside.append(link('items',itemName(M.pick),M.pick),note(S('Охра · зони за копаене. Маркери за топилня и ковачница.','Ochre · mining zones. Pins for smelters and forges.')));
      if(mode==='hunt'||mode==='fish')aside.append(note(S('Ориентировъчни райони за търсене. Няма гарантирано появяване.','Suggested search areas. Encounters are not guaranteed.')));
      if(current&&mode!=='hunt'){
        aside.append(link('items',itemName(current),current),btn(S('Цени и места','Prices and places'),()=>change('trade',current)));
        if(mode==='mine')for(const r of recipesFor(current))aside.append(link('plan',itemName(r.out.item),r.id));
+       if(mode==='fish')aside.append(btn(S('Къде да продам улова','Sell this catch'),()=>{change('trade',current);action='buyback';sort='best';refresh(true)}));
        if(mode==='fish')for(const s of itemById.get(current)?.guide?.sources||[]){
           aside.append(note(tr(s)));for(const k of s.links||[])aside.append(link('items',itemName(k),k));
        }
      }
+     if(mode==='plant'){
+       const rules=el('details');rules.append(el('summary',S('Забранени зони за сеене','No-plant zones')),link('work_farming',title('work_farming')));
+       M.exclusions.forEach(z=>{
+         const closest=publicPins.filter(p=>p.town&&data.cities[p.town]).sort((a,b)=>distance(a,z)-distance(b,z))[0];
+         rules.append(btn((distance(z,closest)<400?tr(data.cities[closest.town]):Math.round(z.x)+', '+Math.round(z.y))+' · '+dist(z.r),()=>{
+           cx=z.x;cy=z.y;zoom=22;paint();if(innerWidth<720)root.classList.add('fold')
+         }));
+       });aside.append(rules)
+     }
      if(mode==='hunt'&&current){
-       aside.append(note(S('За лов използвай лък или пушка. Възможни находки при одиране:','Try a bow or rifle. Possible skinning rewards:')));
+       aside.append(note(['rabbit','duck','turkeywild'].includes(current)?S('За дребен дивеч опитай с малокалибрена пушка.','Try a varmint rifle for small game.'):S('За едър дивеч опитай с ловна пушка.','Try a hunting rifle for big game.')),note(S('Възможни находки при одиране','Possible skinning rewards')));
        for(const id of M.wildlife[current].items)aside.append(btn(itemName(id)+' ↗',()=>change('trade',id)));
      }
      for(const z of zones.filter(z=>z.bg))aside.append(btn(tr(z),()=>{cx=z.x;cy=z.y;zoom=Math.min(15,world/z.r/4);paint();if(innerWidth<720)root.classList.add('fold')}));
@@ -248,10 +296,10 @@ function mountAtlas(content,pinId){
      if(M.ores.includes(current))sources.add('mine');
    }
    if(mode==='plant'||(mode==='trade'&&['source','all'].includes(action)&&item?.plant?.towns)){
-     const towns=item?.plant?.towns||[...new Set(data.items.flatMap(i=>i.plant?.towns||[]))];
+     const towns=item?.plant?.towns||[...new Set(plants().flatMap(i=>i.plant.towns))];
      for(const city of towns){
        const p=P.find(p=>p.category==='grocer'&&p.town===city);
-       if(p)zones.push({...data.cities[city],x:p.x,y:p.y,r:2000,color:'#366b37'});
+       if(p)zones.push({...data.cities[city],x:p.x,y:p.y,r:2000,color:plantKinds[plantKind||kind(current)][1]});
      }
      if(mode==='plant')zones.push(...M.exclusions.map(z=>({...z,color:'#ae2117',banned:true})));
    }
@@ -291,12 +339,12 @@ function mountAtlas(content,pinId){
    layers();card();results.replaceChildren();
    const orders=[['name',S('По име','By name')]];
    if(origin)orders.push(['near',S('Най-близо','Nearest')]);
-   if(mode==='trade'&&current)orders.push(['best',S('Най-висока изкупна цена','Highest buyback')]);
+   if(mode==='trade'&&current&&['all','buyback'].includes(action))orders.push(['best',S('Най-висока изкупна цена','Highest buyback')]);
    if(!orders.some(o=>o[0]===sort))sort='name';
    if(mode!=='plant')results.append(row(el('b',String(active.length)),pick(S('Подреди','Sort'),orders,sort,s=>{sort=s;refresh()})));
    const best=Math.max(0,...active.map(rank));
    active.sort((a,b)=>(sort==='near'?distance(origin,a)-distance(origin,b):sort==='best'?rank(b)-rank(a):0)||pinName(a).localeCompare(pinName(b),lang));
-   if(!active.length&&mode!=='plant')results.append(note(S('Няма потвърдена точка за този избор.','No verified location for this selection.')));
+   if(!active.length&&mode!=='plant'&&!zones.length)results.append(note(S('Няма потвърдена точка за този избор.','No verified location for this selection.')));
    for(const p of active){
      const b=btn(pinName(p),()=>choose(p));b.dataset.pin=p.id;b.classList.toggle('chosen',p===selected);
      if(origin)b.append(el('small',dist(distance(origin,p))+' · '+S('по права линия','straight line')));
@@ -317,9 +365,9 @@ function mountAtlas(content,pinId){
  function magnify(r,x=w/2,y=h/2){
    const old=zoom;zoom=Math.min(120,Math.max(.55,zoom*r));cx+=(x-w/2)/k*(1-old/zoom);cy-=(y-h/2)/k*(1-old/zoom);fan='';paint()
  }
- function paint(){if(!frame)frame=requestAnimationFrame(draw)}
+ function paint(){if(!frame&&!disposed)frame=requestAnimationFrame(draw)}
  function draw(){
-   frame=0;if(disposed)return;
+   frame=0;if(disposed)return;tip.textContent='';
    w=canvas.clientWidth;h=canvas.clientHeight;if(!w||!h)return;
    zoom=Math.min(120,Math.max(.55,zoom));k=base()*zoom;
    cx=Math.max(A.minX,Math.min(A.maxX,cx));cy=Math.max(Math.min(A.minY,...P.map(p=>p.y)),Math.min(A.maxY,cy));
@@ -351,6 +399,14 @@ function mountAtlas(content,pinId){
    }
    if(mode==='coach'&&active.length)for(const p of active)segment(selected||active[0],p);
    if(measure&&selected)segment(measure,selected);
+   if(mode==='rail'&&!line){
+     // Shared track stays legible when lines coincide.
+     for(const [id,path] of Object.entries(data.tracks)){
+       if(id!=='heart')continue;
+       put('polyline',{points:path.map(([x,y])=>pos({x,y}).join(',')).join(' '),fill:'none',stroke:rail[id][1],'stroke-width':2,'stroke-dasharray':'7 8'})
+     }
+   }
+   if(cy<A.minY||pos({x:0,y:A.minY})[1]<h-120)text(w/2,pos({x:0,y:A.minY})[1]+50,S('Гуарма · схематично','Guarma · schematic'),'town');
    for(const [city,name] of Object.entries(data.cities)){
      let p=P.find(a=>a.town===city&&a.category==='grocer');if(!p)continue;
      const [u,v]=pos(p);if(zoom>1.3||!['valentine','strawberry','blackwater'].includes(city))text(u,v-27,tr(name),'town')
@@ -371,7 +427,7 @@ function mountAtlas(content,pinId){
    for(const g of groups){
      const {x,y,p}=g,n=p.length,key='+'+p.map(a=>a.id).join(',');
      if(n===1){stamp(x,y,p[0],0,p[0].id,p[0]===selected);continue}
-     if(fan!==key&&!(p.includes(selected)&&zoom>15)){stamp(x,y,null,n,key,p.includes(selected));continue}
+     if(fan!==key&&!(p.includes(selected)&&zoom>=10)){stamp(x,y,null,n,key,p.includes(selected));continue}
      const r=Math.max(37,n*6.2),u=Math.min(w-r-19,Math.max(r+19,x)),v=Math.min(h-r-19,Math.max(r+19,y));
      p.forEach((pin,i)=>{
        const a=i*2*Math.PI/n,s=u+r*Math.cos(a),t=v+r*Math.sin(a),[x1,y1]=pos(pin);
@@ -404,7 +460,7 @@ function mountAtlas(content,pinId){
    fingers.delete(e.pointerId);if(moved)return;
    if(hit.startsWith('+')){
       let pins=hit.slice(1).split(',').map(id=>by.get(id)),first=pins[0];
-      if(zoom>=100||Math.max(...pins.map(p=>distance(first,p)))<48)fan=hit;
+      if(zoom>=100||Math.max(...pins.map(p=>distance(first,p)))<48){fan=hit;selected=null;card();}
       else{cx=first.x;cy=first.y;zoom=Math.min(120,zoom*3);fan=''}
       paint();
    }else if(hit)choose(by.get(hit),false);
@@ -418,20 +474,34 @@ function mountAtlas(content,pinId){
  async function context(position=false){
    const r=await post('mapContext',{position}).catch(()=>null);
    if(disposed||!r?.ok)return;
+   for(const p of P)if(p.category==='livestock'){
+     const v=r.desks?.[p.id]||data.locations.find(a=>a.id===p.id);
+     if(v.x!==p.x||v.y!==p.y||v.z!==p.z){
+       if(p===selected&&cx===p.x&&cy===p.y){cx=v.x;cy=v.y}
+       Object.assign(p,{x:v.x,y:v.y,z:v.z});paint();if(selected===p)card()
+     }
+   }
    time=r.minutes;clock.textContent=String(Math.floor(time/60)).padStart(2,'0')+':'+String(time%60).padStart(2,'0');
    for(const a of root.querySelectorAll('.wm-hours')){const p=by.get(a.parentNode.dataset.pin)||selected;if(p)a.textContent=hours(p)}
    return r
  }
  async function locate(){
    const r=await context(true);
+   if(disposed)return;
    if(!Number.isFinite(r?.x)||!Number.isFinite(r?.y)){status.textContent=S('Няма позиция','No position');return}
    origin=player={id:'me',x:r.x,y:r.y,heading:r.heading};cx=r.x;cy=r.y;zoom=14;sort='near';refresh()
  }
- let timer;if(nui){context();timer=setInterval(()=>context(),3000)}
+ let timer;if(nui){context();timer=setInterval(async()=>{
+   const r=await context(!!player);
+   if(player&&Number.isFinite(r?.x)&&Number.isFinite(r?.y)){
+     const moved=distance(player,r)>4;Object.assign(player,{x:r.x,y:r.y,heading:r.heading});
+     if(moved&&origin===player)refresh();else paint()
+   }
+ },3000)}
  const resize=new ResizeObserver(paint);resize.observe(canvas);
  if(selected){cx=selected.x;cy=selected.y;zoom=24}
  refresh();
  return ()=>{disposed=true;clearInterval(timer);resize.disconnect();cancelAnimationFrame(frame);
    if(!player&&!pinId)remember('atlas-view-v1',{x:cx,y:cy,z:zoom,grid});
-   root.classList.remove('large')}
+   root.remove()}
 }

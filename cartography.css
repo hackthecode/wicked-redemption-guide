@@ -51,3 +51,10 @@ body:has(.wr-map.large){overflow:hidden}
 .wm-bar>select{flex:1}.wr-map{font-size:15px}.wm-bar>button{padding:.2rem}
 }
 @media(max-height:550px){.wr-map.large .wm-detail:not(:empty){max-height:70%}.wm-controls{gap:1px}}
+
+.wm-tip:not(:empty){position:absolute;z-index:2;max-width:180px;pointer-events:none;background:#221611;color:#ffebc1;padding:5px 8px;border:1px solid var(--brass);box-shadow:0 3px 8px #0005;font-size:14px}
+.wm-notes details button{white-space:normal}
+.wm-notes>a{display:block;overflow-wrap:anywhere}
+.wm-controls button{white-space:nowrap;padding:2px}
+@media(min-width:821px){.wr-map:not(.large) .wm-panel{flex-basis:clamp(210px,29%,280px)}}
+@media(max-width:550px){.wm-bar>button{font-size:13px}.wm-bar>select{font-size:14px}.wm-bar{gap:3px}}
