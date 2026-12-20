@@ -358,7 +358,7 @@ function referenceLinks(content, ids) {
 let rendered;
 let staffGeneration = 0;
 let staffOpen = false;
-const mapMemory = new Map();
+let disposeMap;
 history.replaceState({ depth: 0 }, '');
 if (readHash()[0] === 'search') $('search').value = readHash()[1] || '';
 
@@ -375,6 +375,7 @@ function depth() {
 }
 
 function render(restoreScroll = false) {
+    disposeMap?.(); disposeMap = null;
     staffOpen = false;
     staffGeneration++;
     const [asked, pin] = readHash();
@@ -1205,244 +1206,8 @@ function svgElement(tag, attrs = {}) {
     return node;
 }
 
-function showMap(content, pinId) {
-    content.append(el('p', t('mapHelp'), 'summary'));
-    const markerStatus = el('p', undefined, 'summary');
-    if (nui) {
-        markerStatus.setAttribute('role', 'status');
-        content.append(button(t('clearWaypoint'), () => changeWaypoint(null, markerStatus)), markerStatus);
-    }
-    const selectedPin = data.locations.find(pin => pin.id === pinId);
-    const category = field(t('category'), Object.entries(data.categories).map(([key, value]) => [key, tr(value)]));
-    const region = field(t('region'), Object.entries(data.regions).map(([key, value]) => [key, tr(value)]));
-    const filters = el('div', undefined, 'filters');
-    filters.append(category.wrap, region.wrap);
-    const layout = el('div', undefined, 'map-layout');
-    const shell = el('div', undefined, 'map-shell');
-    const list = el('ul', undefined, 'map-list');
-    const svg = svgElement('svg', { tabindex: '0', role: 'img', 'aria-label': t('map') });
-    const tools = el('div', undefined, 'buttons');
-    shell.append(svg, tools);
-    layout.append(shell, list);
-    content.append(filters, layout);
-
-    const key = selectedPin?.id || '';
-    const saved = mapMemory.get(key);
-    let pins = [], selected = saved?.selected || selectedPin?.id;
-    category.control.value = saved?.category || '';
-    region.control.value = saved?.region || '';
-    const S=sayWR, cats=new Set(saved?.cats||[]), favourites=new Set(stored('fav-places',[]));
-    const layers=el('details'), switches=el('div',undefined,'wr-switches'), info=el('div'), measure=el('div');
-    let favOnly=false, start=null, lineName='', clusters=[];
-    layers.append(el('summary',S('Няколко категории','Multiple categories')),switches);
-    for(const [id,name] of Object.entries(data.categories)){
-        const c=el('input');c.type='checkbox';c.checked=cats.has(id);
-        c.onchange=()=>{category.control.value='';if(c.checked)cats.add(id);else cats.delete(id);draw()};
-        const l=el('label',tr(name));l.prepend(c);switches.append(l);
-    }
-    function clearCats(){cats.clear();for(const c of switches.querySelectorAll('input'))c.checked=false}
-    const fav=button(S('☆ Любими','☆ Favourites'),()=>{favOnly=!favOnly;fav.setAttribute('aria-pressed',String(favOnly));draw()});
-    const linePicker=choice(S('Транспорт','Transport'),[['',t('all')],['coach',S('Дилижанс','Stagecoach')],['heart',S('Централна линия','Central rail')],['west',S('Западна линия','Western rail')],['south',S('Южна линия','Southern rail')]],'',v=>{
-        lineName=v;clearCats();category.control.value='';region.control.value='';draw();
-    });
-    filters.append(linePicker,fav);
-    layout.before(layers,measure,info);
-    function detail(){
-        const p=pins.find(v=>v.id===selected);info.replaceChildren();
-        if(!p)return;
-        const star=button(favourites.has(p.id)?'★':'☆',()=>{
-            if(favourites.has(p.id))favourites.delete(p.id);else favourites.add(p.id);
-            remember('fav-places',[...favourites]);draw();
-        },S('Любимо място','Favourite place'));
-        const details=wrRow(star,el('b',tr(p.label)),link(p.chapter,title(p.chapter)),button(S('Мери оттук','Measure from here'),()=>{start=p;paint();detail()}));
-        if(start){
-            const metres=Math.hypot(start.x-p.x,start.y-p.y);
-            details.append(el('span',tr(start.label)+' → '+number(metres/1000)+S(' км по права линия',' km straight line')),button('×',()=>{start=null;paint();detail()},S('Спри измерването','Stop measuring')));
-        }
-        const offers=data.prices.filter(o=>o.pin===p.id||o.shop&&p.id===p.category+'-'+o.shop.replace(/[^a-z0-9]/gi,'').toLowerCase());
-        info.append(details);
-        if(offers.length){
-            const catalog=el('details');catalog.append(el('summary',t('prices')+' · '+offers.length));
-            table(catalog,[t('item'),t('type'),t('basePrice')],offers.map(o=>[link('items',itemName(o.item),o.item),offerMode(o),offerPrice(o)]));info.append(catalog);
-        }
-    }
-    function plot(){
-        clusters=[];
-        const routePins=lineName==='coach'?pins.filter(p=>p.category==='coach'):[];
-        const segment=(a,b,color)=>svg.append(svgElement('line',{x1:a.x,y1:-a.y,x2:b.x,y2:-b.y,stroke:color,'stroke-width':view.w/350,'stroke-dasharray':view.w/120,'pointer-events':'none'}));
-        const first=routePins.find(p=>p.id===selected)||routePins[0];
-        if(first)for(const p of routePins)if(first!==p)segment(first,p,'#882e20');
-        if(data.tracks[lineName]){
-            const points=data.tracks[lineName].map(([x,y])=>x+','+(-y)).join(' ');
-            svg.append(svgElement('polyline',{points,stroke:'#6f251a','stroke-width':3,fill:'none','vector-effect':'non-scaling-stroke','pointer-events':'none'}));
-        }
-        const current=pins.find(p=>p.id===selected);
-        if(start&&current)segment(start,current,'#a42d26');
-        const radius=view.w/Math.max(14,svg.clientWidth/24);
-        for(const pin of pins){
-            const near=view.w>400&&pin!==current&&clusters.find(c=>c[0]!==current&&Math.hypot(c[0].x-pin.x,c[0].y-pin.y)<radius);
-            if(near)near.push(pin);else clusters.push([pin]);
-        }
-        for(const [i,c] of clusters.entries()){
-            if(c.length<2)continue;
-            const p=c[0],x=p.x,y=-p.y,r=view.w/47;
-            svg.append(svgElement('circle',{cx:x,cy:y,r,fill:'#51201c',stroke:'#f9e3aa','stroke-width':r/8,'data-group':i}));
-            const text=svgElement('text',{x,y:y+r*.36,'text-anchor':'middle','pointer-events':'none','font-size':r*1.1,fill:'#ffe9b1'});
-            text.textContent=c.length;svg.append(text);
-        }
-        return clusters.filter(c=>c.length===1).map(c=>c[0]).sort((a,b)=>Number(a===current)-Number(b===current));
-    }
-    const bounds = data.mapBounds;
-    const baseWidth = bounds.maxX - bounds.minX;
-    const baseHeight = bounds.maxY - bounds.minY;
-    const worldWidth = Math.max(baseWidth, baseHeight * 750 / 540);
-    const worldHeight = worldWidth * 540 / 750;
-    const midX = (bounds.minX + bounds.maxX) / 2;
-    const midY = -(bounds.minY + bounds.maxY) / 2;
-    let view;
-    const reset = () => { view = { x: midX - worldWidth / 2, y: midY - worldHeight / 2, w: worldWidth, h: worldHeight }; };
-    if (saved) view = { ...saved.view };
-    else reset();
-
-    // the picture is created once and re-attached on every paint, so panning does not reload it
-    const area = data.mapImageBounds || bounds;
-    const picture = data.mapImageUrl && /^(?:\.\/)?[\w/-]+\.(?:png|webp|jpe?g)$/i.test(data.mapImageUrl)
-        ? svgElement('image', { href: data.mapImageUrl, x: area.minX, y: -area.maxY, width: area.maxX - area.minX, height: area.maxY - area.minY, preserveAspectRatio: 'none' })
-        : null;
-    const grid = picture ? { stroke: '#3a2a1a', opacity: .22, text: '#3a2a1a', textOpacity: .55 } : { stroke: '#6e5437', opacity: 1, text: '#c1a477', textOpacity: 1 };
-
-    function paint() {
-        mapMemory.set(key, { cats:[...cats],selected, view: { ...view }, category: category.control.value,
-            region: region.control.value, scroll: list.scrollTop });
-        svg.setAttribute('viewBox', [view.x, view.y, view.w, view.h].join(' '));
-        svg.replaceChildren();
-        if (picture) svg.append(picture);
-        const step = view.w > 7000 ? 1000 : view.w > 2400 ? 500 : 100;
-        const line = d => svgElement('path', { d, stroke: grid.stroke, 'stroke-opacity': grid.opacity, 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' });
-        const label = (x, y, value) => {
-            const node = svgElement('text', { x, y, fill: grid.text, 'fill-opacity': grid.textOpacity, 'font-size': view.w / 58 });
-            node.textContent = value;
-            return node;
-        };
-        for (let x = Math.ceil(view.x / step) * step; x < view.x + view.w; x += step) {
-            svg.append(line('M' + x + ' ' + view.y + 'v' + view.h), label(x + view.w / 220, view.y + view.h / 18, x));
-        }
-        for (let y = Math.ceil(view.y / step) * step; y < view.y + view.h; y += step) {
-            svg.append(line('M' + view.x + ' ' + y + 'h' + view.w), label(view.x + view.w / 150, y - view.h / 120, -y));
-        }
-        for (const pin of plot()) {
-            const on = pin.id === selected;
-            const dot = svgElement('circle', { cx: pin.x, cy: -pin.y, r: view.w / (on ? 72 : 105), fill: on ? '#ffe27a' : '#b8321f', stroke: on ? '#1a0f0a' : '#fff4dc', 'stroke-width': on ? 2.5 : 1.5, 'vector-effect': 'non-scaling-stroke', 'data-pin': pin.id });
-            const tooltip = svgElement('title');
-            tooltip.textContent = tr(pin.label);
-            dot.append(tooltip);
-            svg.append(dot);
-        }
-    }
-
-    function select(pin, pan) {
-        selected = pin.id;
-        if (pan) {
-            view.w = Math.min(view.w, worldWidth / 5);
-            view.h = view.w * 540 / 750;
-            view.x = pin.x - view.w / 2;
-            view.y = -pin.y - view.h / 2;
-        }
-        paint();
-        detail();
-        for (const row of list.children) row.classList.toggle('selected', row.dataset.id === selected);
-    }
-
-    function draw() {
-        measure.textContent=lineName==='coach'?sayWR('Схематични връзки между спирки. Линиите не следват завоите на релсите и пътищата.','Schematic links between stops, not track or road geometry.'):'';
-        pins = data.locations.filter(pin => (!favOnly||favourites.has(pin.id))&&(!cats.size||cats.has(pin.category))&&
-            (!lineName||(lineName==='coach'?pin.category==='coach':[data.rail[pin.id]].flat().includes(lineName)))&& (!category.control.value || category.control.value === pin.category)
-            && (!region.control.value || region.control.value === pin.region));
-        detail();list.replaceChildren();
-        if (!pins.length) list.append(el('li', t('noResults')));
-        for (const pin of pins) {
-            const row = el('li');
-            row.dataset.id = pin.id;
-            row.classList.toggle('selected', pin.id === selected);
-            const coordinates = [pin.x, pin.y, pin.z].map(n => n.toFixed(2)).join(', ');
-            const actions = el('div', undefined, 'buttons');
-            actions.append(button(t('marker'), () => select(pin, true)), link(pin.chapter, t('goChapter')));
-            if (nui) actions.append(button(t('waypoint'), () => changeWaypoint(pin.id, markerStatus)));
-            const details = el('details');
-            details.append(el('summary', t('coordinates')), el('code', coordinates, 'coords'),
-                button(t('copy'), () => copyValue(coordinates, details, 'copied')));
-            row.append(el('h3', tr(pin.label)), el('div', tr(data.regions[pin.region]) + ' · ' + tr(data.categories[pin.category]), 'secondary'),
-                actions, details);
-            list.append(row);
-        }
-        paint();
-    }
-
-    function zoom(factor, x = .5, y = .5) {
-        const width = Math.min(worldWidth * 1.35, Math.max(190, view.w * factor));
-        const height = width * 540 / 750;
-        view = { x: view.x + (view.w - width) * x, y: view.y + (view.h - height) * y, w: width, h: height };
-        paint();
-    }
-    tools.append(button('+', () => zoom(.72), t('zoomIn')), button('−', () => zoom(1.38), t('zoomOut')), button(t('reset'), () => { reset(); paint(); }));
-    svg.addEventListener('wheel', event => {
-        event.preventDefault();
-        const rect = svg.getBoundingClientRect();
-        zoom(event.deltaY < 0 ? .86 : 1.16, (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
-    }, { passive: false });
-    svg.addEventListener('keydown', event => {
-        const moves = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-        if (moves[event.key]) {
-            const [x, y] = moves[event.key];
-            view.x += x * view.w / 8;
-            view.y += y * view.h / 8;
-            paint();
-        } else if (event.key === '+') zoom(.72);
-        else if (event.key === '-') zoom(1.38);
-        else return;
-        event.preventDefault();
-    });
-    let drag;
-    svg.addEventListener('pointerdown', event => {
-        if (event.button !== 0) return;
-        drag = { x: event.clientX, y: event.clientY, id: event.pointerId, group:event.target.dataset.group,pin: event.target.dataset.pin, moved: false };
-        svg.setPointerCapture(event.pointerId);
-    });
-    svg.addEventListener('pointermove', event => {
-        if (drag?.id !== event.pointerId) return;
-        const dx = event.clientX - drag.x;
-        const dy = event.clientY - drag.y;
-        if (!drag.moved && Math.hypot(dx, dy) < 3) return;
-        const rect = svg.getBoundingClientRect();
-        view.x -= dx * view.w / rect.width;
-        view.y -= dy * view.h / rect.height;
-        Object.assign(drag, { x: event.clientX, y: event.clientY, moved: true });
-        paint();
-    });
-    svg.addEventListener('pointerup', event => {
-        if (drag?.id !== event.pointerId) return;
-        if(!drag.moved && drag.group!=null){
-            const p=clusters[+drag.group][0];view.w=Math.max(300,view.w*.36);view.h=view.w*540/750;
-            view.x=p.x-view.w/2;view.y=-p.y-view.h/2;paint();
-        }
-        const pin = data.locations.find(row => row.id === drag.pin);
-        if (pin && !drag.moved) {
-            select(pin, false);
-            list.querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
-        }
-        drag = undefined;
-    });
-    svg.addEventListener('pointercancel', () => { drag = undefined; });
-    category.control.addEventListener('change', ()=>{clearCats();draw()});
-    region.control.addEventListener('change', draw);
-    list.addEventListener('scroll', () => { mapMemory.get(key).scroll = list.scrollTop; });
-    draw();
-    if (saved) list.scrollTop = saved.scroll;
-    else if (selectedPin) {
-        select(selectedPin, true);
-        const row = list.querySelector('.selected');
-        if (row) list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top;
-    }
+function showMap(content,pinId) {
+    disposeMap = mountAtlas(content,pinId);
 }
 
 function localize() {
@@ -1512,6 +1277,7 @@ async function openSheriff() {
 }
 
 function hideBook() {
+    disposeMap?.(); disposeMap = null;
     nuiSession++;
     clearInterval(heartbeat);
     book.hidden = true;
