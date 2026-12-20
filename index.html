@@ -3,7 +3,11 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Wicked Redemption · Player Guide</title>
+    <title>Wicked Redemption · Ръководство за играчи</title>
+    <meta name="description" content="Предмети, рецепти, карта, професии и търговия в българския RedM свят на Wicked Redemption.">
+    <meta name="theme-color" content="#251a15">
+    <meta property="og:title" content="Wicked Redemption · Ръководство за играчи">
+    <meta property="og:image" content="https://hackthecode.github.io/wicked-redemption-guide/assets/wr-baner.jpg">
     <script>
         // [WWRP] only the web copy gets the dark page; in the game (NUI) the page stays transparent even if app.js fails
         if (!(typeof GetParentResourceName === 'function' || /^cfx-nui-/.test(location.hostname) || location.protocol === 'nui:')) {
@@ -12,10 +16,15 @@
             document.head.appendChild(Object.assign(document.createElement('script'), { src: 'https://cfx-nui-wr-theme/theme/window-layout.js' }));
         }
     </script>
-    <link rel="stylesheet" href="style.css?v=items-20261218">
-    <script defer src="data.js?v=items-20261218"></script>
+    <link rel="stylesheet" href="style.css?v=atlas-20">
+    <script>
+        const onlineEdition=document.documentElement.classList.contains('web') && location.protocol!=='file:';
+        if(onlineEdition)document.head.append(Object.assign(document.createElement('link'),{rel:'manifest',href:'manifest.webmanifest'}));
+        document.write('<script defer src="'+(onlineEdition?'reader':'data')+'.js?v=atlas-20"><\/script>');
+    </script>
     <script defer src="world-tree.js?v=tree-layout"></script>
-    <script defer src="app.js?v=items-20261218"></script>
+    <script defer src="atlas.js?v=atlas-20"></script>
+    <script defer src="app.js?v=atlas-20"></script>
 </head>
 <body>
 <div id="book" class="book" hidden>

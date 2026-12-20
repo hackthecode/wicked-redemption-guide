@@ -6,7 +6,7 @@ const $ = id => document.getElementById(id);
 const book = $('book');
 const page = $('page');
 const worldTreeId = 'world-tree';
-const indexPages = [...(data.worldTree ? [worldTreeId] : []), 'map', 'cities', 'command-index', 'items', 'recipes', 'prices', 'job-index', 'bookmarks', 'activity',
+const indexPages = [...Object.keys(toolsWR),...(data.worldTree ? [worldTreeId] : []), 'map', 'cities', 'command-index', 'items', 'recipes', 'prices', 'job-index', 'bookmarks', 'activity',
     ...(data.changelog?.length ? ['changelog'] : []), ...(data.resources.length ? ['resources'] : [])];
 const itemById = new Map(data.items.map(item => [item.id, item]));
 const itemName = id => tr(itemById.get(id)?.label) || id;
@@ -156,18 +156,15 @@ const messages = {
 
 let lang = 'bg';
 try { if (!nui && localStorage.getItem('wr-wiki-language') === 'en') lang = 'en'; } catch {}
-const t = key => messages[lang][key] || key;
+const t = key => toolsWR[key]?.[lang==='bg'?0:1] || messages[lang][key] || key;
 const tr = value => typeof value === 'string' ? value : value?.[lang] || value?.en || value?.bg || '';
 const number = value => new Intl.NumberFormat(lang === 'bg' ? 'bg-BG' : 'en', { maximumFractionDigits: 2 }).format(value);
 const cash = value => '$' + Number(value).toFixed(2);
 const norm = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 const tokens = value => norm(value).match(/[\p{L}\p{N}]+/gu) || [];
 const synonyms = (data.editorial?.synonyms || []).map(group => group.map(value => tokens(value).join(' ')));
-const matches = (query, ...values) => {
-    const haystack = tokens(values.join(' ')).join(' ');
-    return tokens(query).every(word => haystack.includes(word) ||
-        synonyms.some(group => group.includes(word) && group.some(alias => haystack.includes(alias))));
-};
+synonyms.push(['куче','кучета','dog','hound'],['бинт','бандаж','bandage'],['каруца','каруци','wagon'],['мед','пита','honey'],['пари','доходи','работа','money']);
+const matches=(q,...values)=>wrMatch(q,values);
 const hash = (id, pin) => '#' + encodeURIComponent(id) + (pin ? '/' + encodeURIComponent(pin) : '');
 const readHash = () => {
     try { return location.hash.slice(1).split('/').map(decodeURIComponent); } catch { return []; }
@@ -238,6 +235,8 @@ function savedLink(value) {
         map: () => tr(data.locations.find(point => point.id === pin)?.label),
         cities: () => tr(data.cities[pin]),
         items: () => itemById.has(pin) ? itemName(pin) : '',
+        plan:()=>itemName(data.recipes.find(r=>r.id===pin)?.out.item)||'',
+        careers:()=>tr(data.jobs.find(j=>j.id===pin)?.label),
         recipes: () => itemById.has(data.recipes.find(recipe => recipe.id === pin)?.out.item) ?
             itemName(data.recipes.find(recipe => recipe.id === pin).out.item) : '',
         activity: () => tr(data.editorial.activities[pin]?.title),
@@ -288,6 +287,7 @@ function navigation(current) {
         toc.append(tree);
     }
     if (data.changelog?.length) {
+        wrLinks(toc,true);
         const news = link('changelog', t('changelog'));
         news.className = 'toc-tree';
         if (current === 'changelog') news.setAttribute('aria-current', 'page');
@@ -395,18 +395,25 @@ function render(restoreScroll = false) {
         scrollReader(0);
         rendered = routeKey;
     }
+    if(data.bundle && (search||['bookmarks','cargo','plan','farm','recipes','items','prices','cities','careers','work_hunting','map','world-tree'].includes(id))){
+        content.append(wrNote(sayWR('Зареждане на каталога…','Loading catalogue…')));
+        loadWR().then(()=>render(restoreScroll)).catch(()=>content.replaceChildren(button(sayWR('Опитай пак','Retry'),()=>render())));
+        return;
+    }
     if (search) {
         showSearch(content, search);
         if (restoreScroll) scrollReader(history.state?.scroll || 0);
         return;
     }
+    if(!nui)document.title=(id==='home'?t('subtitle'):id==='items'&&itemById.has(pin)?itemName(pin):title(id))+' · Wicked Redemption';
     const topic = topics.get(id);
     const home = sectionOf(id);
     if (home) crumbs.append(el('span', '›'), link(home.part.id, title(home.part.id)));
     if (topic) crumbs.append(el('span', '›'), link(topic.section.id, title(topic.section.id)));
     if (id !== 'home') crumbs.append(el('span', '›'), el('span', title(id)));
-    const entryLabel = id === 'items' && itemById.has(pin) ? itemName(pin) :
+    const entryLabel = id==='plan'&&data.recipes.some(r=>r.id===pin)?itemName(data.recipes.find(r=>r.id===pin).out.item):id==='careers'&&data.jobs.some(j=>j.id===pin)?tr(data.jobs.find(j=>j.id===pin).label):id === 'items' && itemById.has(pin) ? itemName(pin) :
         id === 'cities' && data.cities[pin] ? tr(data.cities[pin]) : null;
+    if(entryLabel&&!nui)document.title=entryLabel+' · Wicked Redemption';
     if (entryLabel) crumbs.append(el('span', '›'), el('span', entryLabel));
     content.append(el('h1', entryLabel || (id === 'home' ? t('subtitle') : title(id))));
     if (id !== 'home' && id !== 'bookmarks') {
@@ -425,13 +432,23 @@ function render(restoreScroll = false) {
         });
         toggle.setAttribute('aria-pressed', String(bookmarks.includes(key)));
         actions.append(toggle);
-        if (data.editorial.rules[id] || (id === 'items' && entryLabel)) actions.append(button(id === 'items' ? tr({bg: 'Копирай връзка към предмета', en: 'Copy item link'}) : t('copyLink'), () => {
+        if (data.editorial.rules[id] || (id === 'items' && entryLabel) || (toolsWR[id] && pin)) actions.append(button(id === 'items' ? tr({bg: 'Копирай връзка към предмета', en: 'Copy item link'}) : t('copyLink'), () => {
             const current = nui ? data.editorial.publicUrl + hash(id, pin) : location.href;
             copyValue(current, actions, 'linkCopied');
         }));
         content.append(actions);
     }
-    if (id === 'home') {
+    if(toolsWR[id]){
+        ({plan:wrPlan,cargo:wrCargo,careers:wrCareers,farm:wrFarm})[id](content,pin);
+    } else if (id === 'home') {
+        wrLinks(content);
+        if(onlineEdition){
+            const site=el('a',sayWR('Към сайта на сървъра','Server website'));
+            site.href='/wicked-redemption/';
+            const catalog=el('a',sayWR('Каталог по категории','Browse catalogue'));catalog.href='catalog.html';
+            content.append(wrRow(site,catalog,wrNote(sayWR('Цени към ','Price snapshot ')+data.catalogDate)));
+        }
+        content.append(wrRow(link('map',t('map')),link('items',t('items')),link('recipes',t('recipes')),link('prices',t('prices')),link('changelog',t('changelog'))));
         content.append(el('p', tr(data.intro), 'text'));
         const resume = savedLink(lastPage);
         if (resume) {
@@ -679,6 +696,21 @@ function table(where, headers, rows) {
     const table = el('table');
     const header = table.createTHead().insertRow();
     for (const label of headers) { const th = el('th', label); th.scope = 'col'; header.append(th); }
+    for(const [index,th] of [...header.cells].entries()){
+        th.tabIndex=0;
+        th.onclick=()=>{
+            const dir=th.ariaSort==='ascending'?-1:1;
+            for(const h of header.cells)h.removeAttribute('aria-sort');
+            th.setAttribute('aria-sort',dir===1?'ascending':'descending');
+            const val=r=>r.cells[index].textContent.trim();
+            const sorted=[...body.rows].sort((a,b)=>{
+                const x=val(a),y=val(b);
+                return dir*(x.startsWith('$')&&y.startsWith('$') ? parseFloat(x.slice(1))-parseFloat(y.slice(1)) : x.localeCompare(y,lang,{numeric:true}));
+            });
+            body.append(...sorted);
+        };
+        th.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();th.click()}};
+    }
     const body = table.createTBody();
     for (const row of rows) {
         const tr = body.insertRow();
@@ -739,6 +771,7 @@ function showHuntingSales(content) {
 }
 
 const craftAt = {
+    gunsmith: ['Оръжейник','Gunsmith','work_gunsmith','gunsmith'],
     all: ['Печка или огън', 'Stove or campfire', 'world_cooking'],
     stove: ['Печка', 'Stove', 'world_cooking'], campfire: ['Лагерен огън', 'Campfire', 'work_camp'],
     blacksmith: ['Ковачница', 'Forge', 'work_trades', 'forge'], tanner: ['Кожарница', 'Tannery', 'work_trades', 'tanning'],
@@ -764,6 +797,7 @@ function itemLinks(parent, ids) {
 }
 function showItem(content, id) {
     const item = itemById.get(id), practical = data.practical?.[id], guide = item.guide || {};
+    content.append(wrRow(wrItem(id),link('cargo',t('cargo'),id)));
     const outputs = data.recipes.filter(r => r.out.item === id);
     const inputs = data.recipes.filter(r => r.book === id || [...r.inputs, ...(r.tools || [])].some(p => (p.any || [p.item]).includes(id)));
     const offers = data.prices.filter(o => o.item === id);
@@ -799,6 +833,7 @@ function showItem(content, id) {
     function recipes(rows) {
         for (const r of rows) {
             const card = fact(content, stations(r).map(stationLabel).join(' / ') + ' · ' + recipeNeeds(r));
+            card.append(link('plan',t('plan'),r.id));
             for (const key of stations(r)) {
                 const [, , topic, place] = craftAt[key] || [];
                 if (topic) related.add(topic);
@@ -1012,14 +1047,14 @@ function showIndex(content, id, initialFilter) {
                 data.items.filter(r =>
                     (!availability.control.value || (availability.control.value === 'buyer' ? buyers.has(r.id) :
                         known.has(r.id) === (availability.control.value === 'source'))) && matches(q, r.id, tr(r.label), tr(r.description), r.category, tr(data.itemCategories?.[r.category]), itemTerms(r))).map(r =>
-                    [link('items', tr(r.label), r.id), tr(data.itemCategories?.[r.category]) || r.category, number(r.weight) + tr({bg:' г', en:' g'}),
+                    [wrItem(r.id), tr(data.itemCategories?.[r.category]) || r.category, number(r.weight) + tr({bg:' г', en:' g'}),
                      known.has(r.id) ? link('items', tr({bg:'Виж източника',en:'View source'}), r.id) : '—',
                      buyers.has(r.id) ? link('items', tr({bg:'Виж купувача',en:'View buyer'}), r.id) : '—']),
             ],
             'job-index': () => [
                 [t('job'), t('rank'), t('wage')],
                 data.jobs.flatMap(r => r.grades.filter(g => matches(q, r.id, tr(r.label), tr(g.label))).map(g =>
-                    [tr(r.label), tr(g.label), cash(g.payment)])),
+                    [link('careers',tr(r.label),r.id), tr(g.label), cash(g.payment)])),
             ],
             prices: () => [
                 [t('item'), t('town'), t('mode'), t('basePrice')],
@@ -1036,7 +1071,7 @@ function showIndex(content, id, initialFilter) {
                 data.recipes.filter(r => matches(q, r.id, r.out.item, itemName(r.out.item), r.book || '', r.book ? itemName(r.book) : '',
                     ...(Array.isArray(r.station) ? r.station : [r.station]).map(stationLabel),
                     ...r.inputs.flatMap(input => input.any || [input.item]).map(itemName))).map(r => [
-                    link('items', r.out.amount + ' × ' + itemName(r.out.item), r.out.item),
+                    link('plan', r.out.amount + ' × ' + itemName(r.out.item), r.id),
                     r.inputs.map(input => input.amount + ' × ' + partName(input)).join(', '),
                     [r.rank ? t('level') + ' ' + r.rank : '', r.xp !== undefined ? r.xp + ' ' + t('xp') : '',
                         r.seconds + ' ' + t('seconds'),
@@ -1056,8 +1091,11 @@ function showIndex(content, id, initialFilter) {
 }
 
 function showSearch(content, query) {
+    query=query.replace(/^как (да )?(си )?(изкарам|спечеля) пари.*$/i,'доходи').replace(/^как (да )?(си )?(купя|наема) къща.*$/i,'жилища');
     const target = tokens(query).join(' ');
     const groups = new Map();
+    clearTimeout(wrTimer);
+    wrTimer=setTimeout(()=>{if(readHash()[0]==='search')remember('recent-search',[query,...stored('recent-search',[]).filter(s=>s!==query)].slice(0,5))},600);
     const add = (group, row, key, ...terms) => {
         const display = row.label || title(row.id);
         const exact = [key, display].some(value => tokens(value).join(' ') === target);
@@ -1066,7 +1104,7 @@ function showSearch(content, query) {
         groups.get(group).push({ ...row, score: exact ? 2 : (matches(query, key, display) ? 1 : 0) });
     };
     for (const cmd of data.commands) add('commands', { id: cmd.chapter, label: '/' + cmd.id, detail: title(cmd.chapter) }, cmd.id, title(cmd.chapter));
-    for (const row of topics.values()) add('contents', { id: row.id, detail: tr(row.section.title) }, row.id, tr(row.text),
+    for (const row of topics.values()) add('contents', { id: row.id, detail: tr(row.section.title) }, row.id,row.title?.bg,row.title?.en,tr(row.text),
         ...(row.practical || []).flatMap(block => [tr(block.title), tr(block.text)]));
     for (const part of parts.values()) add('contents', { id: part.id, detail: tr(part.summary) }, part.id, tr(part.summary));
     for (const section of sections.values()) {
@@ -1087,7 +1125,7 @@ function showSearch(content, query) {
     for (const entry of data.changelog || []) add('changelog', { id: 'changelog', pin: entry.id, label: excerpt(tr(entry.text), 90),
         detail: changeDate(entry.date) + ' · ' + t('change_' + entry.type) }, entry.id, tr(entry.text), t('change_' + entry.type));
     for (const r of data.resources) add('resources', { id: r.chapter, label: r.id, detail: tr(r.description) }, r.id, tr(r.description));
-    for (const item of data.items) add('items', { id: 'items', pin: item.id, label: tr(item.label), detail: item.id }, item.id, tr(item.description), itemTerms(item));
+    for (const item of data.items) add('items', { id: 'items', pin: item.id, label: tr(item.label), detail: item.id }, item.id, item.label.bg,item.label.en,tr(item.description), itemTerms(item));
     for (const r of data.recipes) add('recipes', { id: 'recipes', pin: r.id, label: itemName(r.out.item), detail: r.id }, r.id, r.out.item,
         ...r.inputs.flatMap(input => input.any || [input.item]).flatMap(id => [id, itemName(id)]));
     content.append(el('h1', t('searchResults')));
@@ -1095,6 +1133,7 @@ function showSearch(content, query) {
     if (!groups.size) {
         content.append(el('p', t('noResults')));
         const correction = data.editorial.corrections[target];
+        if(!correction)wrSuggest(content,target);
         if (correction) content.append(link('search', t('didYouMean') + ': ' + correction, correction));
         return;
     }
@@ -1173,6 +1212,67 @@ function showMap(content, pinId) {
     let pins = [], selected = saved?.selected || selectedPin?.id;
     category.control.value = saved?.category || '';
     region.control.value = saved?.region || '';
+    const S=sayWR, cats=new Set(saved?.cats||[]), favourites=new Set(stored('fav-places',[]));
+    const layers=el('details'), switches=el('div',undefined,'wr-switches'), info=el('div'), measure=el('div');
+    let favOnly=false, start=null, lineName='', clusters=[];
+    layers.append(el('summary',S('Няколко категории','Multiple categories')),switches);
+    for(const [id,name] of Object.entries(data.categories)){
+        const c=el('input');c.type='checkbox';c.checked=cats.has(id);
+        c.onchange=()=>{category.control.value='';if(c.checked)cats.add(id);else cats.delete(id);draw()};
+        const l=el('label',tr(name));l.prepend(c);switches.append(l);
+    }
+    function clearCats(){cats.clear();for(const c of switches.querySelectorAll('input'))c.checked=false}
+    const fav=button(S('☆ Любими','☆ Favourites'),()=>{favOnly=!favOnly;fav.setAttribute('aria-pressed',String(favOnly));draw()});
+    const linePicker=choice(S('Транспорт','Transport'),[['',t('all')],['coach',S('Дилижанс','Stagecoach')],['heart',S('Централна линия','Central rail')],['west',S('Западна линия','Western rail')],['south',S('Южна линия','Southern rail')]],'',v=>{
+        lineName=v;clearCats();category.control.value='';region.control.value='';draw();
+    });
+    filters.append(linePicker,fav);
+    layout.before(layers,measure,info);
+    function detail(){
+        const p=pins.find(v=>v.id===selected);info.replaceChildren();
+        if(!p)return;
+        const star=button(favourites.has(p.id)?'★':'☆',()=>{
+            if(favourites.has(p.id))favourites.delete(p.id);else favourites.add(p.id);
+            remember('fav-places',[...favourites]);draw();
+        },S('Любимо място','Favourite place'));
+        const details=wrRow(star,el('b',tr(p.label)),link(p.chapter,title(p.chapter)),button(S('Мери оттук','Measure from here'),()=>{start=p;paint();detail()}));
+        if(start){
+            const metres=Math.hypot(start.x-p.x,start.y-p.y);
+            details.append(el('span',tr(start.label)+' → '+number(metres/1000)+S(' км по права линия',' km straight line')),button('×',()=>{start=null;paint();detail()},S('Спри измерването','Stop measuring')));
+        }
+        const offers=data.prices.filter(o=>o.pin===p.id||o.shop&&p.id===p.category+'-'+o.shop.replace(/[^a-z0-9]/gi,'').toLowerCase());
+        info.append(details);
+        if(offers.length){
+            const catalog=el('details');catalog.append(el('summary',t('prices')+' · '+offers.length));
+            table(catalog,[t('item'),t('type'),t('basePrice')],offers.map(o=>[link('items',itemName(o.item),o.item),offerMode(o),offerPrice(o)]));info.append(catalog);
+        }
+    }
+    function plot(){
+        clusters=[];
+        const routePins=lineName==='coach'?pins.filter(p=>p.category==='coach'):[];
+        const segment=(a,b,color)=>svg.append(svgElement('line',{x1:a.x,y1:-a.y,x2:b.x,y2:-b.y,stroke:color,'stroke-width':view.w/350,'stroke-dasharray':view.w/120,'pointer-events':'none'}));
+        const first=routePins.find(p=>p.id===selected)||routePins[0];
+        if(first)for(const p of routePins)if(first!==p)segment(first,p,'#882e20');
+        if(data.tracks[lineName]){
+            const points=data.tracks[lineName].map(([x,y])=>x+','+(-y)).join(' ');
+            svg.append(svgElement('polyline',{points,stroke:'#6f251a','stroke-width':3,fill:'none','vector-effect':'non-scaling-stroke','pointer-events':'none'}));
+        }
+        const current=pins.find(p=>p.id===selected);
+        if(start&&current)segment(start,current,'#a42d26');
+        const radius=view.w/Math.max(14,svg.clientWidth/24);
+        for(const pin of pins){
+            const near=view.w>400&&pin!==current&&clusters.find(c=>c[0]!==current&&Math.hypot(c[0].x-pin.x,c[0].y-pin.y)<radius);
+            if(near)near.push(pin);else clusters.push([pin]);
+        }
+        for(const [i,c] of clusters.entries()){
+            if(c.length<2)continue;
+            const p=c[0],x=p.x,y=-p.y,r=view.w/47;
+            svg.append(svgElement('circle',{cx:x,cy:y,r,fill:'#51201c',stroke:'#f9e3aa','stroke-width':r/8,'data-group':i}));
+            const text=svgElement('text',{x,y:y+r*.36,'text-anchor':'middle','pointer-events':'none','font-size':r*1.1,fill:'#ffe9b1'});
+            text.textContent=c.length;svg.append(text);
+        }
+        return clusters.filter(c=>c.length===1).map(c=>c[0]).sort((a,b)=>Number(a===current)-Number(b===current));
+    }
     const bounds = data.mapBounds;
     const baseWidth = bounds.maxX - bounds.minX;
     const baseHeight = bounds.maxY - bounds.minY;
@@ -1193,7 +1293,7 @@ function showMap(content, pinId) {
     const grid = picture ? { stroke: '#3a2a1a', opacity: .22, text: '#3a2a1a', textOpacity: .55 } : { stroke: '#6e5437', opacity: 1, text: '#c1a477', textOpacity: 1 };
 
     function paint() {
-        mapMemory.set(key, { selected, view: { ...view }, category: category.control.value,
+        mapMemory.set(key, { cats:[...cats],selected, view: { ...view }, category: category.control.value,
             region: region.control.value, scroll: list.scrollTop });
         svg.setAttribute('viewBox', [view.x, view.y, view.w, view.h].join(' '));
         svg.replaceChildren();
@@ -1211,7 +1311,7 @@ function showMap(content, pinId) {
         for (let y = Math.ceil(view.y / step) * step; y < view.y + view.h; y += step) {
             svg.append(line('M' + view.x + ' ' + y + 'h' + view.w), label(view.x + view.w / 150, y - view.h / 120, -y));
         }
-        for (const pin of pins) {
+        for (const pin of plot()) {
             const on = pin.id === selected;
             const dot = svgElement('circle', { cx: pin.x, cy: -pin.y, r: view.w / (on ? 72 : 105), fill: on ? '#ffe27a' : '#b8321f', stroke: on ? '#1a0f0a' : '#fff4dc', 'stroke-width': on ? 2.5 : 1.5, 'vector-effect': 'non-scaling-stroke', 'data-pin': pin.id });
             const tooltip = svgElement('title');
@@ -1230,13 +1330,16 @@ function showMap(content, pinId) {
             view.y = -pin.y - view.h / 2;
         }
         paint();
+        detail();
         for (const row of list.children) row.classList.toggle('selected', row.dataset.id === selected);
     }
 
     function draw() {
-        pins = data.locations.filter(pin => (!category.control.value || category.control.value === pin.category)
+        measure.textContent=lineName==='coach'?sayWR('Схематични връзки между спирки. Линиите не следват завоите на релсите и пътищата.','Schematic links between stops, not track or road geometry.'):'';
+        pins = data.locations.filter(pin => (!favOnly||favourites.has(pin.id))&&(!cats.size||cats.has(pin.category))&&
+            (!lineName||(lineName==='coach'?pin.category==='coach':[data.rail[pin.id]].flat().includes(lineName)))&& (!category.control.value || category.control.value === pin.category)
             && (!region.control.value || region.control.value === pin.region));
-        list.replaceChildren();
+        detail();list.replaceChildren();
         if (!pins.length) list.append(el('li', t('noResults')));
         for (const pin of pins) {
             const row = el('li');
@@ -1283,7 +1386,7 @@ function showMap(content, pinId) {
     let drag;
     svg.addEventListener('pointerdown', event => {
         if (event.button !== 0) return;
-        drag = { x: event.clientX, y: event.clientY, id: event.pointerId, pin: event.target.dataset.pin, moved: false };
+        drag = { x: event.clientX, y: event.clientY, id: event.pointerId, group:event.target.dataset.group,pin: event.target.dataset.pin, moved: false };
         svg.setPointerCapture(event.pointerId);
     });
     svg.addEventListener('pointermove', event => {
@@ -1299,6 +1402,10 @@ function showMap(content, pinId) {
     });
     svg.addEventListener('pointerup', event => {
         if (drag?.id !== event.pointerId) return;
+        if(!drag.moved && drag.group!=null){
+            const p=clusters[+drag.group][0];view.w=Math.max(300,view.w*.36);view.h=view.w*540/750;
+            view.x=p.x-view.w/2;view.y=-p.y-view.h/2;paint();
+        }
         const pin = data.locations.find(row => row.id === drag.pin);
         if (pin && !drag.moved) {
             select(pin, false);
@@ -1307,7 +1414,7 @@ function showMap(content, pinId) {
         drag = undefined;
     });
     svg.addEventListener('pointercancel', () => { drag = undefined; });
-    category.control.addEventListener('change', draw);
+    category.control.addEventListener('change', ()=>{clearCats();draw()});
     region.control.addEventListener('change', draw);
     list.addEventListener('scroll', () => { mapMemory.get(key).scroll = list.scrollTop; });
     draw();
@@ -1407,6 +1514,7 @@ $('text-size').addEventListener('change', event => {
     setTextSize(event.target.value);
     remember('text-size', event.target.value);
 });
+let wrTimer;wrHistory();
 $('search').addEventListener('input', event => {
     const query = event.target.value.trim();
     const searching = readHash()[0] === 'search';
@@ -1476,6 +1584,7 @@ if (nui) {
     post('ready').catch(() => {});
 } else {
     localize();
+    installWR();
     render();
     book.hidden = false;
 }
