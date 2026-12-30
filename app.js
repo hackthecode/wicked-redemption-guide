@@ -781,6 +781,7 @@ const craftAt = {
     'crafting-book': ['Книга за изработка', 'Crafting book', 'world_equipment'],
     smelter: ['Топилня', 'Smelter', 'work_mining', 'smelt'],
     tobacco: ['Тютюнева маса', 'Tobacco bench', 'work_tobacco', 'tobacco_bench'],
+    cigar_shop: ['Магазин за пури', 'Cigar shop', 'work_tobacco', 'cigar_shop'],
     still: ['Казан', 'Still', 'outlaw_moonshine'],
 };
 const stationLabel = key => craftAt[key]?.[lang === 'bg' ? 0 : 1] || key;

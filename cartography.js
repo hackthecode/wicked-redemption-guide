@@ -37,6 +37,7 @@ const wrGlyphs={
 'cards':'M5 2h14v20H5zM12 6l4 6-4 6-4-6z',
 'newspaper':'M5 3h16v17H4q-2 0-2-2V7h3zM8 7h10M8 11h4v5H8zM15 11h3m-3 4h3',
 'tobacco_buyer':'M5 21L18 5M6 18Q0 1 21 3q0 20-15 15M11 13V8m0 5h5',
+'cigar_shop':'M2 9l11-5q4-1 5 2t-2 5L5 16q-3 0-3-3zM13 4q2 3 3 7M8 6.500q2 3 3 7M19 4q3-1 2-3M4 21h16',
 'livestock':'M9 7Q1 8 2 3l5 2h10l5-2q1 5-7 4M6 7l2 12q4 4 8 0l2-12M10 10h.2M14 10h.2M8 16q4-3 8 0M11 18h2',
 'tower':'M4 6l8-4 8 4v8H4zM4 7h16M7 14l-2 8m12-8 2 8M7 14l10 7M7 21l10-7',
 'depot':'M2 10l10-8 10 8M4 11v10h16V11M8 21v-9h8v9M9 15h6',
