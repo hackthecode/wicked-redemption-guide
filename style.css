@@ -231,6 +231,15 @@ th { color: var(--brass); }
 .item-links summary { cursor:pointer; display:list-item; color:var(--brass); }
 .item-links details a { margin:.2rem; }
 .item-jumps button { padding:.35rem .65rem; }
+/* the item in short, 2026-12-31 */
+.item-facts { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:.3rem 1rem; margin:.9rem 0; padding:.8rem 1rem; background:#170f0b73; border:1px solid var(--edge); border-radius:4px; }
+.item-facts dt { color:var(--brass); }
+.item-facts dd { margin:0; overflow-wrap:anywhere; }
+.item-parts { list-style:none; margin:.5rem 0; padding:0; display:grid; gap:.3rem; }
+.item-parts li { display:flex; flex-wrap:wrap; gap:.2rem .9rem; align-items:center; border-bottom:1px solid #6d523766; padding-bottom:.25rem; }
+.item-parts small { color:#d9c4a0; margin-inline-start:auto; text-align:end; }
+.item-parts .wr-icon { zoom:.7; }
+@media (max-width:560px) { .item-facts { grid-template-columns:minmax(0,1fr); gap:.05rem; } .item-facts dd { margin-bottom:.45rem; } .item-parts small { margin-inline-start:0; text-align:start; flex-basis:100%; } }
 .item-route + h2, .item-jumps + h2 { scroll-margin-block-start:1rem; }
 
 /* Field journal */

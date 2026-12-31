@@ -52,7 +52,7 @@ const messages = {
         activityShort: 'Първи пари, лекар, продажба на добив и първи кон.',
         firstRoute: 'Първите 30 минути във Валънтайн', coordinates: 'Координати', locations: 'Места', moreDetails: 'Цени, условия и още подробности',
         singleItem: 'Справка за предмета', madeBy: 'Как се получава', usedBy: 'В какво се използва',
-        noBuyer: 'В справката няма потвърден NPC купувач за този предмет.',
+        noBuyer: 'Никой търговец не купува този предмет.', buyAt: 'Откъде се купува',
         dynamicPrice: 'Според наличностите и ловните бонуси',
         huntingSales: 'Къде се продава уловът',
         huntingBuyers: 'Ловни купувачи',
@@ -110,7 +110,7 @@ const messages = {
         activityShort: 'First earnings, a doctor, selling supplies and getting a horse.',
         firstRoute: 'Your first 30 minutes in Valentine', coordinates: 'Coordinates', locations: 'Places', moreDetails: 'Prices, requirements and further details',
         singleItem: 'Item reference', madeBy: 'How to obtain it', usedBy: 'Where it is used',
-        noBuyer: 'This reference has no confirmed NPC buyer for this item.',
+        noBuyer: 'No vendor buys this item.', buyAt: 'Where to buy it',
         dynamicPrice: 'Varies with stock and hunting bonuses',
         huntingSales: 'Where to sell hunting loot',
         huntingBuyers: 'Hunting buyers',
@@ -783,6 +783,7 @@ const craftAt = {
     tobacco: ['Тютюнева маса', 'Tobacco bench', 'work_tobacco', 'tobacco_bench'],
     cigar_shop: ['Магазин за пури', 'Cigar shop', 'work_tobacco', 'cigar_shop'],
     still: ['Казан', 'Still', 'outlaw_moonshine'],
+    saloon: ['Нает салун', 'Leased saloon', 'work_games', 'saloon'],
 };
 const stationLabel = key => craftAt[key]?.[lang === 'bg' ? 0 : 1] || key;
 const stations = recipe => [recipe.station].flat();
@@ -832,35 +833,104 @@ function showItem(content, id) {
             }
         }
     }
+    // one card for each way of making the item: what it takes, where each part comes from, what it costs and what it brings
     function recipes(rows) {
         for (const r of rows) {
-            const card = fact(content, stations(r).map(stationLabel).join(' / ') + ' · ' + recipeNeeds(r));
-            card.append(link('plan',t('plan'),r.id));
+            const card = fact(content, stations(r).map(stationLabel).join(' / ') + (recipeNeeds(r) ? ' · ' + recipeNeeds(r) : ''));
             for (const key of stations(r)) {
                 const [, , topic, place] = craftAt[key] || [];
                 if (topic) related.add(topic);
                 if (place) places.add(place);
             }
-            const result = el('strong');
-            const label = r.out.amount + ' × ' + itemName(r.out.item);
-            result.append(id === r.out.item ? label : link('items', label, r.out.item));
-            card.prepend(result);
-            const parts = el('div', undefined, 'item-links');
+            card.prepend(el('strong', r.out.amount + ' × ' + itemName(id)));
+            const parts = el('ul', undefined, 'item-parts');
             for (const p of r.inputs) {
+                const row = el('li'), keys = p.any || [p.item];
                 if (p.any) {
-                    const choices = el('details');
-                    choices.append(el('summary', p.amount + ' × ' + (tr(p.name) || say('По избор', 'Any one'))));
-                    itemLinks(choices, p.any);
-                    parts.append(choices);
-                } else parts.append(p.item === id ? el('strong', p.amount + ' × ' + itemName(id)) :
-                    link('items', p.amount + ' × ' + itemName(p.item), p.item));
-            }
-            if (r.book || r.tools?.length) {
-                parts.append(el('span', t('requirement')));
-                itemLinks(parts, [r.book, ...(r.tools || []).map(p => p.item)].filter(Boolean));
+                    const choices = el('details'), list = el('div', undefined, 'item-links');
+                    choices.append(el('summary', p.amount + ' × ' + (tr(p.name) || say('По избор', 'Any one'))), list);
+                    itemLinks(list, p.any);
+                    row.append(choices);
+                } else row.append(wrItem(p.item, p.amount + ' × '));
+                row.append(el('small', partSource(keys, p.amount)));
+                parts.append(row);
             }
             card.append(parts);
+            if (r.book || r.tools?.length) {
+                const tools = el('div', undefined, 'item-links');
+                tools.append(el('span', t('requirement')));
+                itemLinks(tools, [r.book, ...(r.tools || []).map(p => p.item)].filter(Boolean));
+                card.append(tools);
+            }
+            const sums = [], best = item.facts?.sell;
+            if (r.cost?.sum) sums.push((r.cost.own ? say('Купените материали: ', 'Bought materials: ') : say('Материали от магазина: ', 'Materials from the shops: ')) +
+                cash(r.cost.sum) + (r.cost.own ? say(' (останалото се набавя сам)', ' (the rest you gather yourself)') : ''));
+            if (best) sums.push(say('Готовото носи ', 'The result brings ') + cash(best.price * r.out.amount) +
+                (r.out.amount > 1 ? ' (' + r.out.amount + ' × ' + cash(best.price) + ')' : '') + ' · ' + tr(best));
+            if (sums.length) card.append(el('p', sums.join('. ') + '.', 'secondary'));
+            card.append(link('plan', t('plan'), r.id));
         }
+    }
+    // the price of a part, or the way to get it when the shops do not have it
+    function partSource(keys, amount) {
+        const buys = keys.map(k => itemById.get(k)?.facts?.buy).filter(Boolean);
+        const shelf = buys.filter(o => !o.maybe).sort((a, b) => a.price - b.price)[0];
+        if (shelf) return cash(shelf.price * amount) + (amount > 1 ? ' (' + amount + ' × ' + cash(shelf.price) + ')' : '') + ' · ' + tr(shelf);
+        const own = keys.length === 1 && itemById.get(keys[0]);
+        if (!own) return say('събира се или се изработва', 'gathered or made');
+        const made = data.recipes.find(r => r.out.item === keys[0]);
+        if (made) return say('изработва се: ', 'made at: ') + stations(made).map(stationLabel).join(' / ');
+        const from = own.plant?.sources?.[0] || own.guide?.sources?.[0];
+        if (from) return excerpt(tr(from), 90);
+        if (Object.values(data.huntingDrops).some(list => list.includes(keys[0]))) return say('от лов', 'from hunting');
+        return own.gone ? say('в момента не се намира', 'not found at the moment') : '';
+    }
+    // where the item goes in: one line for each product
+    function usedIn(rows) {
+        const list = el('ul', undefined, 'item-parts');
+        for (const r of rows) {
+            const part = [...r.inputs, ...(r.tools || [])].find(p => (p.any || [p.item]).includes(id));
+            const row = el('li');
+            row.append(wrItem(r.out.item, r.out.amount + ' × '), el('small', [stations(r).map(stationLabel).join(' / '),
+                part ? say('нужни ', 'needs ') + (part.amount || 1) + say(' бр.', '') : say('нужна е книгата', 'needs the book')].join(' · ')));
+            list.append(row);
+        }
+        if (rows.length) content.append(el('h3', say('Рецепти с предмета', 'Recipes that take it')), list);
+    }
+    // the same price in many towns is one row
+    function priceRows(rows, up) {
+        const groups = new Map();
+        for (const o of [...rows].sort((x, y) => up ? x.price - y.price : y.price - x.price)) {
+            const note = o.reserve ? say('малко количество', 'small stock') : o.mode === 'sale' && o.limited ? say('само ако играч е продал там', 'only what players sold there') :
+                o.variable ? t('dynamicPrice') : '';
+            const key = o.price + '|' + note;
+            if (!groups.has(key)) groups.set(key, { price: o.price, note, where: [] });
+            groups.get(key).where.push(offerPlace(o));
+        }
+        table(content, [t('basePrice'), say('Къде', 'Where')], [...groups.values()].map(g => {
+            const where = el('div', undefined, 'item-links');
+            where.append(...g.where);
+            return [cash(g.price) + (g.note ? ' · ' + g.note : ''), where];
+        }));
+    }
+    // the answer in short: where from, how it is made, what it brings
+    function inShort() {
+        const box = el('dl', undefined, 'item-facts'), buy = item.facts?.buy, best = item.facts?.sell;
+        const add = (name, value) => { if (value) box.append(el('dt', name), el('dd', value)); };
+        add(say('Купува се', 'Buy it'), buy ? say('от ', 'from ') + cash(buy.price) + ' · ' + tr(buy) + (buy.maybe ? say(' · само ако играч е продал там', ' · only what players sold there') : '') :
+            say('не се продава в магазините', 'the shops do not sell it'));
+        const ways = [];
+        if (hunts.length) ways.push(say('от лов', 'by hunting'));
+        const routes = [...(item.plant?.sources || []), ...(guide.sources || []).filter(row => !row.price)];
+        ways.push(...routes.slice(0, 2).map(row => excerpt(tr(row), 110).replace(/\.$/, '')));
+        if (routes.length > 2) ways.push(say('и още ', 'and ') + (routes.length - 2) + say(', описани по-долу', ' more, described below'));
+        add(say('Намира се', 'Find it'), item.gone ? tr(item.gone) : ways.join('; '));
+        add(say('Изработва се', 'Make it'), [...new Set(outputs.flatMap(stations).map(stationLabel))].join(', ') +
+            (outputs.length > 1 ? ' · ' + outputs.length + say(' рецепти', ' recipes') : ''));
+        add(say('Продава се', 'Sell it'), best ? say('до ', 'up to ') + cash(best.price) + ' · ' + tr(best) :
+            guide.buyers?.length ? say('виж купувачите по-долу', 'see the buyers below') : say('никой търговец не го купува', 'no vendor buys it'));
+        add(say('Влиза в', 'Goes into'), inputs.length ? inputs.length + say(inputs.length === 1 ? ' рецепта' : ' рецепти', inputs.length === 1 ? ' recipe' : ' recipes') : '');
+        content.append(box);
     }
     content.append(el('p', [tr(data.itemCategories?.[item.category]) || item.category, number(item.weight) + say(' г', ' g')].join(' · '), 'secondary'));
     const description = tr(item.description);
@@ -868,6 +938,7 @@ function showItem(content, id) {
         content.append(el('p', description, 'text'));
     if (practical?.note && (inputs.length || guide.uses?.length || item.plant?.uses?.length))
         content.append(el('p', tr(practical.note), 'text'));
+    inShort();
     const jumps = el('div', undefined, 'buttons item-jumps');
     content.append(jumps);
     function section(label) {
@@ -884,24 +955,30 @@ function showItem(content, id) {
         content.append(note);
     }
     recipes(outputs);
-    if (sales.length) table(content, [t('name'), t('mode'), t('basePrice')],
-        sales.map(o => [offerPlace(o), offerMode(o), offerPrice(o)]));
-    if (!sales.length && !outputs.length && !hunts.length && !item.plant?.sources?.length && !guide.sources?.length)
+    if (sales.length) {
+        content.append(el('h3', t('buyAt')));
+        priceRows(sales, true);
+    }
+    if (item.gone) content.append(el('p', tr(item.gone), 'summary'));
+    else if (!sales.length && !outputs.length && !hunts.length && !item.plant?.sources?.length && !guide.sources?.length)
         content.append(el('p', t('noSources'), 'summary'));
     section(t('usedBy'));
     routes(guide.uses);
     routes(item.plant?.uses);
-    recipes(inputs);
+    usedIn(inputs);
     if (!inputs.length && !guide.uses?.length && !item.plant?.uses?.length)
         content.append(el('p', tr(practical?.note) || (buyback.length || guide.buyers?.length ?
-            say('Можеш да продадеш предмета. Няма записана рецепта с него.', 'You can sell this item. No recipe lists it as an ingredient.') :
+            say('Служи само за продажба.', 'It is only for sale.') :
             say('Няма потвърдена допълнителна употреба в справката.', 'No additional use is confirmed in this guide.')), 'summary'));
     section(t('sellHere'));
     routes(guide.buyers);
     if (buyback.length) {
         priceTitle(content);
-        table(content, [t('name'), t('basePrice')], buyback.map(o => [offerPlace(o), offerPrice(o)]));
-    } else if (!guide.buyers?.length) content.append(el('p', t('noBuyer'), 'summary'));
+        if (buyback.some(o => o.arms)) content.append(el('p', say('Оръжейниците плащат половината от цената на рафта. За износено оръжие дават по-малко, а служебно и ръчно изработено не купуват.',
+            'The gunsmiths pay half of the shelf price. They give less for a worn weapon and do not buy service or hand-made ones.'), 'summary'));
+        priceRows(buyback, false);
+    } else if (!guide.buyers?.length) content.append(el('p', t('noBuyer') + (['documents', 'financial'].includes(item.category) ? '' :
+        say(' Можеш да го предложиш на други играчи.', ' You can still offer it to other players.')), 'summary'));
     if (places.size) {
         section(t('locations'));
         for (const group of places) {
@@ -993,7 +1070,8 @@ function showIndex(content, id, initialFilter) {
     const note = messages[lang][id + 'Help'];
     if (note) content.append(el('p', note.replace('{minutes}', data.paycheckMinutes), 'summary'));
     content.append(query, output);
-    let town, mode, sort, buyer, availability;
+    let town, mode, sort, buyer, availability, kindOf;
+    const crafted = new Set(data.recipes.map(r => r.out.item));
     const known = new Set([...Object.values(data.huntingDrops).flat(), ...data.recipes.map(r => r.out.item)]);
     const buyers = new Set();
     if (id === 'items') {
@@ -1006,12 +1084,15 @@ function showIndex(content, id, initialFilter) {
         availability = field(t('filter'), [
             ['source', label('С потвърден източник', 'Known source')],
             ['buyer', label('С купувач', 'Has buyer')],
-            ['unknown', label('Без потвърден източник', 'Unconfirmed source')],
+            ['made', label('Изработват се', 'Can be made')],
+            ['unknown', label('Не се намират в момента', 'Not found at the moment')],
         ]);
+        kindOf = field(t('category'), Object.entries(data.itemCategories || {}).filter(([key]) => data.items.some(i => i.category === key))
+            .map(([key, value]) => [key, tr(value)]).sort((a, b) => a[1].localeCompare(b[1], lang)));
         const filters = el('div', undefined, 'filters');
-        filters.append(availability.wrap);
+        filters.append(kindOf.wrap, availability.wrap);
         output.before(filters);
-        availability.control.addEventListener('change', draw);
+        for (const filter of [kindOf, availability]) filter.control.addEventListener('change', draw);
     }
     if (id === 'prices') {
         priceTitle(content);
@@ -1045,13 +1126,16 @@ function showIndex(content, id, initialFilter) {
                     [r.id, tr(r.description), link(r.chapter, title(r.chapter))]),
             ],
             items: () => [
-                [t('name'), t('category'), t('weight'), t('madeBy'), t('sellHere')],
+                [t('name'), t('category'), t('weight'), tr({bg:'Купува се от',en:'Buy from'}), tr({bg:'Продава се до',en:'Sells for up to'})],
                 data.items.filter(r =>
-                    (!availability.control.value || (availability.control.value === 'buyer' ? buyers.has(r.id) :
+                    (!kindOf.control.value || kindOf.control.value === r.category) &&
+                    (!availability.control.value || (availability.control.value === 'buyer' ? buyers.has(r.id) : availability.control.value === 'made' ? crafted.has(r.id) :
                         known.has(r.id) === (availability.control.value === 'source'))) && matches(q, r.id, tr(r.label), tr(r.description), r.category, tr(data.itemCategories?.[r.category]), itemTerms(r))).map(r =>
                     [wrItem(r.id), tr(data.itemCategories?.[r.category]) || r.category, number(r.weight) + tr({bg:' г', en:' g'}),
-                     known.has(r.id) ? link('items', tr({bg:'Виж източника',en:'View source'}), r.id) : '—',
-                     buyers.has(r.id) ? link('items', tr({bg:'Виж купувача',en:'View buyer'}), r.id) : '—']),
+                     r.facts?.buy && !r.facts.buy.maybe ? link('items', cash(r.facts.buy.price), r.id) :
+                         r.gone ? tr({bg:'не се намира',en:'not found'}) : known.has(r.id) ? link('items', tr({bg:'виж откъде',en:'see where'}), r.id) : '—',
+                     r.facts?.sell ? link('items', cash(r.facts.sell.price), r.id) :
+                         buyers.has(r.id) ? link('items', tr({bg:'виж купувача',en:'see the buyer'}), r.id) : '—']),
             ],
             'job-index': () => [
                 [t('job'), t('rank'), t('wage')],
