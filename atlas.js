@@ -2,9 +2,58 @@
 // Extra reader tools. All lookups use the current (already filtered) edition.
 const sayWR=(bg,en)=>lang==='bg'?bg:en;
 const toolsWR={
- plan:['План за изработка','Craft planner','I'],cargo:['Къде да продам?','Sell my cargo','II'],
+ bag:['Какво да правя с това?','What can I do with this?','I'],animals:['Животни и лов','Animals and hunting','II'],
  careers:['Път на професията','Career paths','III'],farm:['Стопански дневник','Farm journal','IV']
 };
+// A list drawn inside the page. The browser's own <select> opens outside of it and can crash RedM (2026-12-31).
+let openPicker=null;
+document.addEventListener('pointerdown',e=>{if(openPicker&&!openPicker.contains(e.target))openPicker.shut()},true);
+function picker(options,value,label){
+ const root=el('span',undefined,'pick'),face=el('button',undefined,'pick-face'),box=el('div',undefined,'pick-box'),list=el('div',undefined,'pick-list');
+ let rows=options.map(([id,name])=>[String(id),name]),now=value==null?null:String(value),find=null;
+ face.type='button';face.setAttribute('aria-haspopup','listbox');box.hidden=true;list.setAttribute('role','listbox');
+ const name=()=>rows.find(r=>r[0]===now)?.[1]??sayWR('Избери','Choose');
+ const show=()=>{face.textContent=name();face.setAttribute('aria-label',(label?label+' · ':'')+name());face.setAttribute('aria-expanded',String(!box.hidden))};
+ root.shut=back=>{box.hidden=true;openPicker=null;show();if(back)face.focus()};
+ const fill=()=>{
+  const q=find?.value||'',hits=rows.filter(r=>matches(q,r[1]));
+  list.replaceChildren(...hits.slice(0,60).map(([id,text])=>{
+   const o=el('button',text,'pick-option');o.type='button';o.setAttribute('role','option');o.setAttribute('aria-selected',String(id===now));
+   o.onclick=()=>{const other=id!==now;now=id;root.shut(true);if(other)root.dispatchEvent(new Event('change'))};return o;}));
+  if(!hits.length)list.append(el('p',t('noResults'),'summary'));
+  else if(hits.length>60)list.append(el('p',sayWR('Напиши част от името, за да видиш останалите.','Type part of the name to see the rest.'),'summary'));
+ };
+ const open=()=>{
+  openPicker?.shut();
+  if(rows.length>12&&!find){
+   find=el('input');find.type='search';find.placeholder=t('filter');find.setAttribute('aria-label',t('filter'));find.oninput=e=>{e.stopPropagation();fill()};
+   find.addEventListener('change',e=>e.stopPropagation());box.prepend(find);
+  }
+  if(find)find.value='';
+  fill();box.hidden=false;openPicker=root;show();
+  box.classList.remove('up','right');
+  const place=box.getBoundingClientRect(),frame=(nui?$('page'):document.documentElement).getBoundingClientRect();
+  const bottom=nui?frame.bottom:innerHeight,right=nui?frame.right:document.documentElement.clientWidth,at=face.getBoundingClientRect();
+  if(place.bottom>bottom&&at.top-place.height>(nui?frame.top:0))box.classList.add('up');
+  if(place.right>right)box.classList.add('right');
+  (find||list.querySelector('[aria-selected=true]')||list.firstElementChild)?.focus({preventScroll:true});
+  list.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest'});
+ };
+ face.onclick=()=>box.hidden?open():root.shut(true);
+ root.addEventListener('keydown',e=>{
+  if(box.hidden){if(e.code==='ArrowDown'&&e.target===face){e.preventDefault();open()}return}
+  if(e.code==='Escape'){e.preventDefault();e.stopPropagation();root.shut(true);return}
+  if(e.code==='Tab'){root.shut();return}
+  if(e.code!=='ArrowDown'&&e.code!=='ArrowUp')return;
+  e.preventDefault();
+  const all=[...list.querySelectorAll('.pick-option')],i=all.indexOf(document.activeElement),next=i+(e.code==='ArrowDown'?1:-1);
+  if(next<0&&find)find.focus();else all[Math.max(0,Math.min(all.length-1,next))]?.focus();
+ });
+ Object.defineProperty(root,'value',{get:()=>now??'',set:v=>{now=v==null?null:String(v);show()}});
+ root.rename=next=>{label=next;show()};
+ root.setOptions=next=>{rows=next.map(([id,text])=>[String(id),text]);show()};
+ box.append(list);root.append(face,box);show();return root;
+}
 function wrIcon(id){
  const i=el('span',undefined,'wr-icon'), cell=itemById.get(id)?.iconCell;
  i.setAttribute('aria-hidden','true');
@@ -23,10 +72,8 @@ function wrLinks(box,small=false){
  box.append(links);
 }
 function choice(label,opts,value,change){
- const wrap=el('label',label,'wr-field'),s=el('select');
- for(const [key,name] of opts)s.add(new Option(name,key));
- if(value!=null)s.value=value;
- s.onchange=()=>change(s.value);wrap.append(s);return wrap;
+ const wrap=el('div',label,'wr-field'),s=picker(opts,value,label);
+ s.addEventListener('change',()=>change(s.value));wrap.append(s);return wrap;
 }
 function amount(label,n,fn,min=1,max=9999){
  const wrap=el('label',label,'wr-field'),q=el('input');Object.assign(q,{type:'number',min,max,value:n,step:1});
@@ -52,9 +99,9 @@ function wrBuyer(o){
  return pin?link('map',stationLabel(o.station),pin.id):link(topic||'work_trades',stationLabel(o.station));
 }
 function wrPlan(box,pin){
- const recs=data.recipes,recipe=recs.find(r=>r.id===pin)||recs.find(r=>r.id==='wr_honey_toast')||recs[0];
+ const recs=data.recipes,recipe=recs.find(r=>r.id===pin);
  let count=1;const use={},have={},out=el('div');
- const picker=choice(sayWR('Рецепта','Recipe'),wrSort(recs.map(r=>[r.id,itemName(r.out.item)+' · '+stations(r).map(stationLabel).join('/')])),recipe.id,id=>route('plan',id));
+ const picker=choice(sayWR('Рецепта','Recipe'),wrSort(recs.map(r=>[r.id,itemName(r.out.item)+' · '+stations(r).map(stationLabel).join('/')])),recipe.id,id=>route('recipes',id));
  box.append(wrRow(picker,amount(sayWR('Желани бройки','Units needed'),count,n=>{count=n;draw()})),out);
  function draw(){
   const raw=new Map(),remaining={...have},tools=new Map(),opts=new Map(),steps=[],extra=new Map(),tree=el('ul',undefined,'wr-tree');
@@ -117,44 +164,167 @@ function wrPlan(box,pin){
  }
  draw();
 }
-function wrCargo(box,pin){
+// What the reader carries: one list, kept between visits, for "What can I do with this?" and for the prices.
+function wrBagEditor(box,changed){
  const bag=new Map(Object.entries(stored('cargo',{})||{}).filter(([id,n])=>itemById.has(id)&&Number.isInteger(n)&&n>0));
- let item=itemById.has(pin)?pin:data.items[0].id,n=1;
- const out=el('div'),fields=wrRow(choice(t('item'),wrSort(data.items.map(i=>[i.id,tr(i.label)])),item,k=>item=k),
- amount(sayWR('Брой','Quantity'),n,k=>n=k),button(sayWR('Добави','Add'),()=>{bag.set(item,Math.min(9999,n+(bag.get(item)||0)));draw()}));
- box.append(fields,out);
+ let item='',n=1;
+ const list=el('div'),note=el('p',undefined,'summary');
+ const what=choice(t('item'),wrSort(data.items.map(i=>[i.id,tr(i.label)])),null,k=>item=k);
+ const fields=wrRow(what,amount(sayWR('Брой','Quantity'),n,k=>n=k),
+  button(sayWR('Добави','Add'),()=>{if(!item)return;bag.set(item,Math.min(9999,n+(bag.get(item)||0)));draw()}));
+ if(nui)fields.append(button(sayWR('Вземи от инвентара ми','Take from my inventory'),async()=>{
+  const reply=await post('myItems').catch(()=>null);
+  const rows=(Array.isArray(reply?.items)?reply.items:[]).filter(r=>itemById.has(r.name)&&r.amount>0);
+  note.textContent=rows.length?'':sayWR('Няма какво да се вземе от инвентара.','There is nothing to take from the inventory.');
+  if(!rows.length)return;
+  bag.clear();for(const r of rows)bag.set(r.name,Math.min(9999,(bag.get(r.name)||0)+Math.floor(r.amount)));draw();
+ }));
+ fields.append(button(sayWR('Изчисти','Clear'),()=>{bag.clear();draw()}));
+ box.append(fields,note,list);
  function draw(){
-  remember('cargo',Object.fromEntries(bag));out.replaceChildren();
+  remember('cargo',Object.fromEntries(bag));list.replaceChildren();
+  for(const [k,q] of bag)list.append(wrRow(wrItem(k),amount(sayWR('Брой','Units'),q,x=>{bag.set(k,x);draw()}),
+   button('×',()=>{bag.delete(k);draw()},sayWR('Премахни ','Remove ')+itemName(k))));
+  changed(bag);
+ }
+ return {bag,draw};
+}
+function wrBag(box,pin){
+ box.append(wrNote(sayWR('Добави какво носиш и виж какво можеш да направиш от него, за какво още служи и кой плаща най-много.','Add what you carry to see what you can make from it, what else it is for and who pays the most.')));
+ const out=el('div');
+ const held=(bag,p)=>(p.any||[p.item]).reduce((sum,k)=>sum+(bag.get(k)||0),0);
+ const short=(p,n)=>n+' × '+(p.any?partName(p):itemName(p.item));
+ function recipeRow(r,bag,missing){
+  const times=Math.min(...r.inputs.map(p=>Math.floor(held(bag,p)/p.amount)));
+  const tools=[r.book&&{item:r.book,amount:1},...(r.tools||[])].filter(p=>p&&(bag.get(p.item)||0)<(p.amount||1));
+  const row=wrRow(wrItem(r.out.item,r.out.amount+' × '),stations(r).map(stationLabel).join(' / ')+(recipeNeeds(r)?' · '+recipeNeeds(r):''));
+  if(!missing)row.append(el('b',times>1?sayWR('стига за ','enough for ')+times+sayWR(' пъти',' times'):sayWR('стига за веднъж','enough for one')));
+  else row.append(el('b',sayWR('липсва: ','missing: ')+missing.map(p=>short(p,p.amount-held(bag,p))).join(', ')));
+  if(tools.length)row.append(el('small',sayWR('нужно е и: ','also needed: ')+tools.map(p=>itemName(p.item)).join(', ')));
+  const best=itemById.get(r.out.item)?.facts?.sell;
+  if(best)row.append(el('small',sayWR('носи ','brings ')+cash(best.price*r.out.amount)));
+  row.append(link('recipes',sayWR('Сметни','Work it out'),r.id));
+  return row;
+ }
+ const worth=r=>(itemById.get(r.out.item)?.facts?.sell?.price||0)*r.out.amount;
+ const editor=wrBagEditor(box,bag=>{
+  out.replaceChildren();
+  if(!bag.size)return;
+  const ready=[],near=[];
+  for(const r of data.recipes){
+   if(!r.inputs.length||!r.inputs.some(p=>held(bag,p)>0))continue;
+   const missing=r.inputs.filter(p=>held(bag,p)<p.amount);
+   if(!missing.length)ready.push([r]);else if(missing.length<=2&&missing.length<r.inputs.length||r.inputs.length===1)near.push([r,missing]);
+  }
+  ready.sort((a,b)=>worth(b[0])-worth(a[0]));
+  near.sort((a,b)=>a[1].length-b[1].length||worth(b[0])-worth(a[0]));
+  const part=(name,rows,empty)=>{
+   out.append(el('h2',name+(rows.length?' ('+rows.length+')':'')));
+   if(!rows.length)out.append(wrNote(empty));
+   else filterList(out,rows,(where,subset)=>where.append(...subset.map(([r,missing])=>recipeRow(r,bag,missing))),20);
+  };
+  part(sayWR('Можеш да направиш сега','You can make now'),ready,sayWR('Още нищо. Виж отдолу какво малко ти липсва.','Nothing yet. See below what little is missing.'));
+  part(sayWR('Липсва ти малко','Almost there'),near,sayWR('Няма рецепта, за която да ти липсват само една-две съставки.','No recipe is only one or two ingredients away.'));
+  out.append(el('h2',sayWR('За какво още служи','What else it is for')));
+  let other=0;
+  for(const k of bag.keys()){
+   const uses=[...(itemById.get(k).guide?.uses||[]),...(itemById.get(k).plant?.uses||[])];
+   if(!uses.length)continue;
+   other++;out.append(wrRow(wrItem(k),el('span',uses.slice(0,3).map(u=>excerpt(tr(u),110)).join(' · '))));
+  }
+  if(!other)out.append(wrNote(sayWR('Само за рецептите и продажбата.','Only for the recipes and for sale.')));
+  let total=0;out.append(el('h2',sayWR('Къде се продава най-скъпо','Where it sells best')));
+  for(const [k,q] of bag){
+   const best=itemById.get(k).facts?.sell;if(best)total+=best.price*q;
+   out.append(wrRow(wrItem(k,q+' × '),best?tr(best):itemById.get(k).guide?.buyers?.length?excerpt(tr(itemById.get(k).guide.buyers[0]),110):sayWR('никой търговец не го купува','no vendor buys it'),best?el('b',cash(best.price*q)):''));
+  }
+  out.append(wrRow(el('b',sayWR('Общо до ','Up to ')+cash(total)),link('prices',sayWR('Сравни търговците един по един','Compare the vendors one by one'))),
+   wrNote(sayWR('Базови цени. Търговците имат дневни лимити.','Base prices. Vendors have daily caps.')));
+ });
+ box.append(out);
+ if(itemById.has(pin)&&!editor.bag.has(pin))editor.bag.set(pin,1);
+ editor.draw();
+}
+// The page of prices: first the reader's own goods against every vendor, then the whole list.
+function wrSellMine(box){
+ const fold=el('details',undefined,'chapter-details'),out=el('div');
+ fold.append(el('summary',sayWR('Къде да продам моята стока? Сравни търговците','Where do I sell my goods? Compare the vendors')));
+ fold.open=Object.keys(stored('cargo',{})||{}).length>0;
+ const editor=wrBagEditor(fold,bag=>{
+  out.replaceChildren();
+  if(!bag.size){out.append(wrNote(sayWR('Избери предмет и количество, после добави още стоки за сравнение.','Choose an item and quantity, then add other goods to compare.')));return}
   let total=0;const shops=new Map();
   for(const [k,q] of bag){
    const offers=wrOffers(k),best=offers[0];
-   const row=wrRow(wrItem(k),amount(sayWR('Брой','Units'),q,x=>{bag.set(k,x);draw()}),
-    best?wrBuyer(best):sayWR('Няма известен купувач','No known buyer'),best?cash(q*best.price):'',
-    button('×',()=>{bag.delete(k);draw()},sayWR('Премахни ','Remove ')+itemName(k)));
-   out.append(row);if(!best)continue;total+=q*best.price;
+   if(!best)continue;total+=q*best.price;
    for(const o of offers){
     const id=o.shop||o.pin||o.station||tr(o.town);
     if(!shops.has(id))shops.set(id,{o,sum:0,items:new Set()});
     const v=shops.get(id);if(v.items.has(k))continue;v.sum+=q*o.price;v.items.add(k);
    }
   }
-  if(!bag.size){out.append(wrNote(sayWR('Избери предмет и количество, после добави още стоки за сравнение.','Choose an item and quantity, then add other goods to compare.')));return}
-  out.append(el('h2',sayWR('Най-добри оферти общо · ','Best offers combined · ')+cash(total)),wrNote(t('priceHelp')+' · '+data.catalogDate),
-  wrNote(sayWR('За стоките с цена. Всяка спирка отдолу е отделен вариант за същия товар. Провери дневните лимити.','Priced goods only. Each stop below is an alternative for the same cargo. Check daily caps.')));
+  out.append(el('h3',sayWR('Най-добри оферти общо · ','Best offers combined · ')+cash(total)),
+   wrNote(sayWR('Всеки ред е отделна спирка за същата стока. Провери дневните лимити.','Each row is a separate stop for the same goods. Check daily caps.')));
   if([...shops.values()].some(s=>s.o.station))out.append(wrNote(sayWR('Дневни лимити · руда ','Daily limits · ore ')+cash(data.trades.ore)+sayWR(', изделия ',', goods ')+cash(data.trades.goods)));
-  for(const s of [...shops.values()].sort((a,b)=>b.sum-a.sum))out.append(wrRow(wrBuyer(s.o),el('b',cash(s.sum)),el('b',s.items.size+'/'+bag.size),[...s.items].map(itemName).join(', ')));
- }
- draw();
+  const rows=[...shops.values()].sort((a,b)=>b.sum-a.sum);
+  if(rows.length)filterList(out,rows,(where,subset)=>where.append(...subset.map(s=>wrRow(wrBuyer(s.o),el('b',cash(s.sum)),el('b',s.items.size+'/'+bag.size),[...s.items].map(itemName).join(', ')))),12);
+  else out.append(wrNote(sayWR('Никой магазин не купува тези неща. Виж страницата на предмета за други купувачи.','No shop buys these things. See the page of the item for other buyers.')));
+ });
+ fold.append(out);box.append(fold);editor.draw();
 }
+const animalById=()=>new Map((data.animals||[]).map(a=>[a.id,a]));
+const animalIcon=a=>a.drops.find(k=>itemById.get(k)?.iconCell!=null)||data.meatItem;
+function wrAnimals(box,pin){
+ const S=sayWR,a=animalById().get(pin);
+ const places=a=>a.regions.map(r=>tr(data.regions[r])).join(', ');
+ if(a){
+  const facts=el('dl',undefined,'item-facts'),add=(k,v)=>{if(v)facts.append(el('dt',k),el('dd',v))};
+  add(S('Живее в','Lives in'),places(a));
+  add(S('Терен','Terrain'),tr(a.where));
+  add(S('С какво се ловува','How to hunt it'),tr(a.weapon));
+  add(S('Сурово месо','Raw meat'),a.meat?a.meat[0]+(a.meat[1]>a.meat[0]?'–'+a.meat[1]:'')+S(' бр.',' pcs'):'');
+  add(S('Цял при месаря','Whole at the butcher'),a.pay?cash(a.pay[0])+'–'+cash(a.pay[1])+S(' според качеството',' by quality'):'');
+  add(S('Носене','Carrying'),a.large?S('Твърде голямо за носене: одира се на място или се товари на ловна каруца.','Too large to carry: skin it on the spot or load it on a hunting cart.'):
+   a.whole?S('Не се дере: влиза цяло в чантата и се продава на трапер.','It is not skinned: it goes into the satchel whole and is sold to a trapper.'):S('На рамо или завързано на коня ти.','Over the shoulder or tied to your horse.'));
+  box.append(facts);
+  if(a.tip)box.append(el('p',tr(a.tip),'text'));
+  box.append(el('h2',S('Какво дава','What it gives')));
+  const rows=[...a.drops,...(a.meat?[data.meatItem]:[])];
+  if(rows.length)table(box,[t('item'),S('Продава се до','Sells for up to'),S('Къде','Where')],rows.map(k=>{
+   const best=itemById.get(k)?.facts?.sell;return [wrItem(k),best?cash(best.price):'—',best?tr(best):''];}));
+  else box.append(wrNote(S('Няма кожа или трофей.','No pelt or trophy.')));
+  box.append(wrRow(link('work_hunting',title('work_hunting')),link('animals',S('Всички животни','All animals'))));
+  return;
+ }
+ const about=el('details',undefined,'chapter-details');
+ about.append(el('summary',S('Качество на трупа, дране и носене','Carcass quality, skinning and carrying')),...tr(data.animalNotes).split('\n').filter(Boolean).map(line=>el('p',line)));
+ const query=el('input'),out=el('div');query.type='search';query.placeholder=S('Име на животно, кожа или област','Animal, pelt or region');query.setAttribute('aria-label',query.placeholder);
+ const kind=field(S('Вид','Kind'),data.animalGroups.map(g=>[g.id,tr(g.title)]));
+ const region=field(S('Област','Region'),Object.entries(data.regions).filter(([key])=>data.animals.some(x=>x.regions.includes(key))).map(([key,v])=>[key,tr(v)]));
+ const filters=el('div',undefined,'filters');filters.append(kind.wrap,region.wrap);
+ const draw=()=>{
+  const rows=data.animals.filter(x=>(!kind.control.value||x.group===kind.control.value)&&(!region.control.value||x.regions.includes(region.control.value))&&
+   matches(query.value,x.name.bg,x.name.en,tr(x.where),places(x),...x.drops.map(itemName))).sort((x,y)=>tr(x.name).localeCompare(tr(y.name),lang));
+  out.replaceChildren(el('p',rows.length?rows.length+' '+t('entries'):t('noResults'),'summary'));
+  if(rows.length)table(out,[S('Животно','Animal'),S('Живее в','Lives in'),S('Най-ценно от него','Its most valuable part'),S('Месо','Meat')],rows.map(x=>{
+   const name=link('animals',tr(x.name),x.id);name.className='wr-item';name.prepend(wrIcon(animalIcon(x)));
+   const top=[...x.drops].sort((p,q)=>(itemById.get(q).facts?.sell?.price||0)-(itemById.get(p).facts?.sell?.price||0))[0];
+   const best=top&&itemById.get(top).facts?.sell;
+   return [name,places(x),top?wrItemLine(top,best):'—',x.meat?String(x.meat[1]):'—'];}));
+ };
+ query.oninput=draw;for(const f of [kind,region])f.control.addEventListener('change',draw);
+ box.append(about,query,filters,out);draw();
+}
+function wrItemLine(id,best){const s=el('span');s.append(link('items',itemName(id),id),best?' · '+cash(best.price):'');return s}
 function wrCareers(box,pin){
  const job=data.jobs.find(j=>j.id===pin)||data.jobs[0];
- const nodes=Object.values(data.worldTree.nodes).filter(v=>v.jobs.some(x=>x.id===job.id));
+ const nodes=data.careers[job.id]||[];
  const topic=nodes[0]?.chapter||({governor:'jobs_government',mayor:'jobs_government',herbalist:'jobs_herbalist',newspaper:'world_events',engineer:'work_train',unemployed:'jobs_civilian',marshal:'law_marshals',judge:'jobs_government',lawyer:'jobs_law'})[job.id]||'jobs_how';
- const readings=new Set([topic,'jobs_how',...nodes.flatMap(v=>v.related)]);
+ const readings=new Set([topic,'jobs_how',...nodes.flatMap(v=>v.related||[])]);
  box.append(choice(t('job'),wrSort(data.jobs.map(j=>[j.id,tr(j.label)])),job.id,v=>route('careers',v)),el('h2',tr(job.label)));
  for(const node of nodes)if(node.summary)box.append(wrNote(tr(node.summary)));
  box.append(wrRow(...[...readings].filter(k=>topics.has(k)).map(k=>link(k,title(k)))));
- if(topics.has(topic))box.append(el('p',tr(topics.get(topic).text),'text'));
+ if(topics.has(topic))prose(box,tr(topics.get(topic).text));
  box.append(wrNote(t('job-indexHelp').replace('{minutes}',data.paycheckMinutes)));
  const ranks=el('div',undefined,'wr-ranks');
  for(const g of job.grades)ranks.append(wrRow(el('b',g.id+' · '+tr(g.label)),cash(g.payment)));
@@ -164,15 +334,14 @@ function wrCareers(box,pin){
   for(const g of data.trades.ranks)box.append(wrRow(t('level')+' '+g.level,g.xp+' '+t('xp'),tr(job.grades.find(v=>Number(v.id)===g.grade)?.label)));
   box.append(wrNote(sayWR('Дневен лимит за изработени стоки · ','Daily goods cap · ')+cash(data.trades.caps[job.id]??data.trades.goods)));
  }
- const ids=new Set(nodes.flatMap(v=>v.locations)),items=new Set(nodes.flatMap(v=>v.items));
+ const ids=new Set(nodes.flatMap(v=>v.locations||[])),items=new Set(nodes.flatMap(v=>v.items||[]));
  if(items.size)box.append(wrRow(...[...items].map(k=>wrItem(k))));
  for(const p of data.locations)if(ids.has(p.id))box.append(wrRow(link('map',tr(p.label),p.id)));
- const recipes=data.recipes.filter(r=>r.job===job.id||stations(r).includes(job.id)||nodes.some(v=>v.recipes.includes(r.id)));
+ const recipes=data.recipes.filter(r=>r.job===job.id||stations(r).includes(job.id)||nodes.some(v=>v.recipes?.includes(r.id)));
  if(recipes.length){
   box.append(el('h2',t('recipes')),wrNote(sayWR('Нивото в рецептата е отделно от служебния ранг.','Recipe level is independent of employment rank.')));
-  for(const r of recipes.sort((a,b)=>(a.rank||0)-(b.rank||0)))box.append(wrRow(wrItem(r.out.item),recipeNeeds(r),link('plan',t('plan'),r.id)));
+  for(const r of recipes.sort((a,b)=>(a.rank||0)-(b.rank||0)))box.append(wrRow(wrItem(r.out.item),recipeNeeds(r),link('recipes',sayWR('Сметни материалите','Work out the materials'),r.id)));
  }
- box.append(link('cargo',t('cargo')));
 }
 function wrFarm(box,pin){
  const f=data.farm,b=f.bees,S=sayWR,h=S(' ч',' h'),m=S(' мин',' min');
@@ -207,9 +376,9 @@ function wrFarm(box,pin){
    out.replaceChildren(wrRow(number(ticks*b.interval/60)+m,wrItem('honey_comb',n*b.comb+' × '),wrItem('beeswax',n*b.wax+' × ')),
     wrRow(wrItem('beefood',food+' × '),S('Храна ','Food ')+cash(cost),S('Приход ','Revenue ')+cash(rev),el('b',S('След храната ','After feed ')+cash(rev-cost))));
   }
-  box.append(amount(S('Активни кошери','Active hives'),1,calc,1,b.max),out,wrNote(S('Един цикъл от 0 до 100% при пълна популация, достатъчно храна и вода. Само разход за изядената храна, без оборудване, вода и път.','One cycle from 0 to 100% with full population, food and water. Feed consumed only, before equipment, water and travel.')),link('plan',t('plan'),'beefood'));calc(1);
+  box.append(amount(S('Активни кошери','Active hives'),1,calc,1,b.max),out,wrNote(S('Един цикъл от 0 до 100% при пълна популация, достатъчно храна и вода. Само разход за изядената храна, без оборудване, вода и път.','One cycle from 0 to 100% with full population, food and water. Feed consumed only, before equipment, water and travel.')),link('recipes',sayWR('Сметни материалите','Work out the materials'),'beefood'));calc(1);
  }
- box.append(el('p',tr(topics.get(page)?.text),'text'));
+ if(topics.has(page))prose(box,tr(topics.get(page).text));
 }
 const translit={ж:'zh',ч:'ch',ш:'sh',щ:'sht',ю:'yu',я:'ya',ц:'ts',х:'h',ъ:'a',й:'y',ь:'y'};
 [...'абвгдезиклмнопрстуф'].forEach((v,i)=>translit[v]='abvgdeziklmnoprstuf'[i]);

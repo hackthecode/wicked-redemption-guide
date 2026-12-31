@@ -56,8 +56,7 @@ function mountAtlas(content,pinId){
  const row=(...nodes)=>{let a=el('div',undefined,'wm-row');a.append(...nodes);return a};
  const note=v=>el('p',v,'wm-note'),press=(b,v)=>b.setAttribute('aria-pressed',String(!!v));
  const pick=(title,choices,val,fn)=>{
-   let a=el('select');a.title=title;a.setAttribute('aria-label',title);
-   for(const [id,title] of choices)a.add(new Option(title,id));a.value=val;a.onchange=()=>fn(a.value);return a;
+   let a=picker(choices,val,title);a.title=title;a.addEventListener('change',()=>fn(a.value));return a;
  };
  const names={all:S('Всички места','All places'),trade:S('Търговия','Trade'),rail:S('Железници','Railways'),coach:S('Дилижанс','Stagecoach'),
    mine:S('Миньорство','Mining'),plant:S('Растения','Plants'),hunt:S('Лов','Hunting'),fish:S('Риболов','Fishing')};
@@ -98,7 +97,7 @@ function mountAtlas(content,pinId){
  const nearby=btn(S('Наблизо','Nearby'),async()=>{
    if(nui&&(!origin||origin===player))await locate();
    if(disposed)return;
-   if(!origin){root.classList.remove('fold');options.querySelector('.wm-origin')?.focus();status.textContent=S('Избери начално място','Choose a starting point');return}
+   if(!origin){root.classList.remove('fold');options.querySelector('.wm-origin .pick-face')?.focus();status.textContent=S('Избери начално място','Choose a starting point');return}
    sort='near';refresh();if(active.length)choose(active[0]);
  });
  bar.append(drawer,searchBox,tab,nearby,full,exit);
@@ -209,7 +208,7 @@ function mountAtlas(content,pinId){
    const from=control(S('Начална точка','Starting point'),[...(player?[['me',S('Моят герой','My character')]]:[]),...publicPins.map(p=>[p.id,pinName(p)])],origin?.id||'',v=>{
      origin=v==='me'?player:by.get(v);sort=origin?'near':'name';refresh();if(origin){cx=origin.x;cy=origin.y;zoom=5;paint()}
    });
-   from.className='wm-origin';options.append(from);
+   from.classList.add('wm-origin');options.append(from);
    if(nui)options.append(btn(S('◎ Покажи ме','◎ Locate me'),locate));
    if(mode==='all'||mode==='trade'){
      const regionSelect=control(t('region'),Object.entries(data.regions).map(([k,v])=>[k,tr(v)]),region,v=>{region=v;refresh(true)});
@@ -234,7 +233,7 @@ function mountAtlas(content,pinId){
        for(const entry of [...(i.guide?.buyers||[]),...(i.guide?.sources||[]),...(i.plant?.sources||[])])aside.append(note(tr(entry)));
        if(i.plant?.towns)aside.append(btn(S('Райони за бране','Gathering areas'),()=>change('plant',current)));
        if(M.ores.includes(current))aside.append(btn(S('Мини','Mines'),()=>change('mine',current)));
-       for(const r of recipesFor(current))aside.append(link('plan',itemName(r.out.item)+' ↗',r.id));
+       for(const r of recipesFor(current))aside.append(link('recipes',itemName(r.out.item)+' ↗',r.id));
      }
      aside.append(note(S('Базови цени. Провери наличностите, качеството и лимитите при търговеца.','Base prices. Check stock, quality and limits with the trader.')));
    }
@@ -264,7 +263,7 @@ function mountAtlas(content,pinId){
      if(mode==='hunt'||mode==='fish')aside.append(note(S('Ориентировъчни райони за търсене. Няма гарантирано появяване.','Suggested search areas. Encounters are not guaranteed.')));
      if(current&&mode!=='hunt'){
        aside.append(link('items',itemName(current),current),btn(S('Цени и места','Prices and places'),()=>change('trade',current)));
-       if(mode==='mine')for(const r of recipesFor(current))aside.append(link('plan',itemName(r.out.item),r.id));
+       if(mode==='mine')for(const r of recipesFor(current))aside.append(link('recipes',itemName(r.out.item),r.id));
        if(mode==='fish')aside.append(btn(S('Къде да продам улова','Sell this catch'),()=>{change('trade',current);action='buyback';sort='best';refresh(true)}));
        if(mode==='fish')for(const s of itemById.get(current)?.guide?.sources||[]){
           aside.append(note(tr(s)));for(const k of s.links||[])aside.append(link('items',itemName(k),k));

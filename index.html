@@ -16,17 +16,16 @@
             document.head.appendChild(Object.assign(document.createElement('script'), { src: 'https://cfx-nui-wr-theme/theme/window-layout.js' }));
         }
     </script>
-    <link rel="stylesheet" href="style.css?v=atlas-21">
+    <link rel="stylesheet" href="style.css?v=book-22">
     <script>
         const onlineEdition=document.documentElement.classList.contains('web') && location.protocol!=='file:';
         if(onlineEdition)document.head.append(Object.assign(document.createElement('link'),{rel:'manifest',href:'manifest.webmanifest'}));
-        document.write('<script defer src="'+(onlineEdition?'reader':'data')+'.js?v=atlas-21"><\/script>');
+        document.write('<script defer src="'+(onlineEdition?'reader':'data')+'.js?v=book-22"><\/script>');
     </script>
-    <script defer src="world-tree.js?v=tree-layout"></script>
-    <script defer src="atlas.js?v=atlas-21"></script>
-    <link rel="stylesheet" href="cartography.css">
-    <script defer src="cartography.js"></script>
-    <script defer src="app.js?v=items-1"></script>
+    <script defer src="atlas.js?v=book-22"></script>
+    <link rel="stylesheet" href="cartography.css?v=book-22">
+    <script defer src="cartography.js?v=book-22"></script>
+    <script defer src="app.js?v=book-22"></script>
 </head>
 <body>
 <div id="book" class="book" hidden>
@@ -38,9 +37,8 @@
         <div class="controls">
             <button id="toc-toggle" type="button" aria-controls="sidebar" aria-expanded="false"></button>
             <a id="saved" class="control-link" href="#bookmarks"></a>
-            <select id="text-size"></select>
-            <label class="sr-only" id="language-label" for="language">Language</label>
-            <select id="language" aria-labelledby="language-label"><option value="bg">БГ</option><option value="en">EN</option></select>
+            <span id="text-size"></span>
+            <span id="language"></span>
             <button id="sheriff" type="button" hidden></button>
             <button id="close" type="button" hidden></button>
         </div>
